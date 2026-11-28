@@ -3065,7 +3065,22 @@ do
 						local relCam = bpCF:PointToObjectSpace(refPos)
 						local cellX = math.floor(relCam.X * 0.5 + 0.5) * 2
 						local cellZ = math.floor(relCam.Z * 0.5 + 0.5) * 2
-						if S.forceBaseplatePoolRefresh or cellX ~= lastCellX or cellZ ~= lastCellZ or bp ~= lastBaseplate or bpCF ~= S.lastBaseplateCF or bp.Color ~= lastBaseColor or rLimit ~= lastRange then
+						-- (Addtion-Scripts) WHERE YOU LOOK: with a bigger range the studs go further out in front of you (the user
+						-- asked), not in every direction: out to the range (at most FRONT_MAX) inside what the camera sees, and a
+						-- small circle all round you. The camera turning 10 degrees fills the new view in.
+						local FRONT_MAX, NEAR_ALL = 120, 20
+						local fx, fz, yawCell = nil, nil, 0
+						pcall(function()
+							local cam = Workspace.CurrentCamera
+							local lookL = bpCF:VectorToObjectSpace(cam.CFrame.LookVector)
+							local m = math.sqrt(lookL.X * lookL.X + lookL.Z * lookL.Z)
+							if m > 0.05 then
+								fx, fz = lookL.X / m, lookL.Z / m
+								yawCell = math.floor(math.atan2(fx, fz) / math.rad(10) + 0.5)
+							end
+						end)
+						if S.forceBaseplatePoolRefresh or cellX ~= lastCellX or cellZ ~= lastCellZ or bp ~= lastBaseplate or bpCF ~= S.lastBaseplateCF or bp.Color ~= lastBaseColor or rLimit ~= lastRange or yawCell ~= S.lastStudYawCell then
+							S.lastStudYawCell = yawCell
 							S.forceBaseplatePoolRefresh = false
 							S.lastBaseplateCF = bpCF
 							lastCellX, lastCellZ, lastBaseplate, lastBaseColor, lastRange = cellX, cellZ, bp, bp.Color, rLimit
@@ -3079,6 +3094,25 @@ do
 							local trans = bp.Transparency
 							local bpLimit = math.min(rLimit, 64) -- (a square, not a circle: the corners are filled too)
 							local r2Max = bpLimit * bpLimit * 2
+							-- (in front: out to the range, up to FRONT_MAX; the view's width from the camera's field of view)
+							local frontR = math.min(rLimit, FRONT_MAX)
+							local cosHalf = -2
+							if fx and frontR > bpLimit then
+								pcall(function()
+									local cam = Workspace.CurrentCamera
+									local vp = cam.ViewportSize
+									local aspect = (vp.Y > 0) and (vp.X / vp.Y) or 1.8
+									local halfH = math.atan(math.tan(math.rad(cam.FieldOfView) * 0.5) * aspect)
+									cosHalf = math.cos(math.min(math.rad(85), halfH + math.rad(12)))
+								end)
+								if cosHalf == -2 then cosHalf = math.cos(math.rad(72)) end
+							else
+								frontR = bpLimit
+							end
+							local wedge = (frontR > bpLimit) and fx ~= nil
+							if wedge then bpLimit = frontR end
+							local front2 = frontR * frontR
+							local near2 = NEAR_ALL * NEAR_ALL
 							local ixMin = math.max(1, math.floor(relCam.X - bpLimit + midX))
 							local ixMax = math.min(sx, math.ceil(relCam.X + bpLimit + midX))
 							local izMin = math.max(1, math.floor(relCam.Z - bpLimit + midZ))
@@ -3113,7 +3147,21 @@ do
 								for iz = izMin, izMax do
 									local lz = iz - midZ
 									local dz = lz - relCam.Z
-									if dx2 + dz * dz <= r2Max then
+									local inside
+									if wedge then
+										local d2 = dx2 + dz * dz
+										if d2 <= near2 then
+											inside = true
+										elseif d2 <= front2 then
+											local d = math.sqrt(d2)
+											inside = (dx * fx + dz * fz) >= cosHalf * d
+										else
+											inside = false
+										end
+									else
+										inside = dx2 + dz * dz <= r2Max
+									end
+									if inside then
 										local lcf = CFrame.new(lx, topY, lz)
 										local wcf = bpCF * lcf
 										local blocked = false
