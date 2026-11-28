@@ -2952,6 +2952,10 @@ do
 		return bestPart
 	end
 
+	local farPool = {} -- (the far ridges: one per row of studs beyond FRONT_MAX, see below)
+	local function hideFar(from)
+		for i = from or 1, #farPool do farPool[i].Transparency = 1 end
+	end
 	local function hideBaseplatePool()
 		activeCount = 0
 		for i = 1, #pool do
@@ -2959,6 +2963,7 @@ do
 				pool[i].Transparency = 1
 			end
 		end
+		hideFar(1)
 	end
 	S.hideBaseplatePool = hideBaseplatePool
 
@@ -3205,6 +3210,95 @@ do
 							for i = idx + 1, #pool do
 								pool[i].Transparency = 1
 							end
+
+							-- (Addtion-Scripts) FAR STUDS: past FRONT_MAX, out to the whole range (1000 too), each row of studs inside
+							-- the view is one long stud-high ridge, as far-off studs look (a few pixels each); at most a couple of
+							-- thousand parts, worked out row by row, not stud by stud
+							local farIdx = 0
+							if wedge and rLimit > FRONT_MAX and fx then
+								local R = rLimit
+								local half = math.acos(math.clamp(cosHalf, -1, 1))
+								-- rows across the view: along X when looking more along Z, else along Z
+								local alongX = math.abs(fz) >= math.abs(fx)
+								-- the view's two edges as half-planes through the camera (p . n >= 0)
+								local ang = math.atan2(fz, fx)
+								local n1x, n1z = math.cos(ang + half - math.pi / 2), math.sin(ang + half - math.pi / 2)
+								local n2x, n2z = math.cos(ang - half + math.pi / 2), math.sin(ang - half + math.pi / 2)
+								-- (studs sit at i - mid for i = 1 .. size: on half steps when a side is even)
+								local rowOff, rowCount = alongX and midZ or midX, alongX and sz or sx
+								local runOff, runCount = alongX and midX or midZ, alongX and sx or sz
+								local camRow = alongX and relCam.Z or relCam.X
+								local camRun = alongX and relCam.X or relCam.Z
+								local function addRidge(a, b, row)
+									a = math.max(1, math.ceil(a + runOff)) - runOff
+									b = math.min(runCount, math.floor(b + runOff)) - runOff
+									if b - a < 1 then return end
+									farIdx = farIdx + 1
+									local r = farPool[farIdx]
+									if not r then
+										r = Instance.new("Part")
+										r.Name = "Bump2005Far"
+										r:SetAttribute("Is2005Bump", true)
+										r.Material = Enum.Material.SmoothPlastic
+										for _, f in ipairs({ "TopSurface", "BottomSurface", "LeftSurface", "RightSurface", "FrontSurface", "BackSurface" }) do
+											r[f] = Enum.SurfaceType.Smooth
+										end
+										r.CastShadow = false
+										r.Anchored = true
+										r.CanCollide = false
+										r.CanTouch = false
+										r.CanQuery = false
+										r.Massless = true
+										r.Parent = baseStudFolder
+										farPool[farIdx] = r
+									end
+									local len = b - a + 0.56
+									local mid = (a + b) * 0.5
+									if alongX then
+										r.Size = Vector3.new(len, 0.14, 0.56)
+										r.CFrame = bpCF * CFrame.new(mid, topY, row)
+									else
+										r.Size = Vector3.new(0.56, 0.14, len)
+										r.CFrame = bpCF * CFrame.new(row, topY, mid)
+									end
+									r.Color = col
+									r.Transparency = trans
+								end
+								for ri = math.max(1, math.ceil(camRow - R + rowOff)), math.min(rowCount, math.floor(camRow + R + rowOff)) do
+									local row = ri - rowOff
+									local c = row - camRow -- (the row's distance from the camera, across)
+									local outer = R * R - c * c
+									if outer > 0 then
+										local lo, hi = -math.sqrt(outer), math.sqrt(outer)
+										-- inside both view edges: n . p >= 0, p = (t, c) along the row (in X/Z order)
+										local ok = true
+										for _, n in ipairs({ { n1x, n1z }, { n2x, n2z } }) do
+											local nt, nc = alongX and n[1] or n[2], alongX and n[2] or n[1]
+											local k = nc * c -- n . p = nt * t + k >= 0
+											if math.abs(nt) < 1e-6 then
+												if k < 0 then ok = false end
+											elseif nt > 0 then
+												lo = math.max(lo, -k / nt)
+											else
+												hi = math.min(hi, -k / nt)
+											end
+										end
+										if ok and hi > lo then
+											-- leave out what the single studs already cover (inside FRONT_MAX)
+											local inner = FRONT_MAX * FRONT_MAX - c * c
+											if inner > 0 then
+												local ia, ib = -math.sqrt(inner), math.sqrt(inner)
+												if lo < ia then addRidge(camRun + lo, camRun + math.min(hi, ia), row) end
+												if hi > ib then addRidge(camRun + math.max(lo, ib), camRun + hi, row) end
+											else
+												addRidge(camRun + lo, camRun + hi, row)
+											end
+										end
+									end
+									if farIdx > 0 and farIdx % 400 == 0 then task.wait() end
+								end
+							end
+							hideFar(farIdx + 1)
 						end
 					else
 						hideBaseplatePool()
