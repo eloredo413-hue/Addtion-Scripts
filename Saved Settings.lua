@@ -1491,6 +1491,18 @@ local REMOVE_PRO_PRESETS = { ["2006"] = true, ["2007"] = true, ["2008"] = true, 
 for _, preset in ipairs(PRESETS) do
 	preset.config.isRemoveProEnabled = REMOVE_PRO_PRESETS[preset.name] == true
 end
+-- The 2007 animations for 2007 to 2010, the user asked: only them on R6, not Bloxy's 2008 ones with them (the animations
+-- question is answered "2007", which also moves the setup on as "Normal"; on R15 it is given as 2008 FE). Every preset
+-- says whether the 2007 animation is on, so one left on from before never runs alongside another year's animations.
+local ANIM_2007_PRESETS = { ["2007"] = true, ["2008"] = true, ["2010"] = true }
+for _, preset in ipairs(PRESETS) do
+	preset.anim2007 = ANIM_2007_PRESETS[preset.name] == true
+	if preset.anim2007 then
+		for _, step in ipairs(preset.answers or {}) do
+			if step.q == SQ.animations then step.a = "2007" end
+		end
+	end
+end
 -- Bloxy's own ids for its own years (More guis' added ones are kept in the topbar pick file instead)
 local BLOXY_TOPBAR_IDS = {
 	["2024"] = "2024", ["2024(fflags)"] = "2023_FFlags", ["2023(w.i.p)"] = "2023_WIP", ["2019"] = "2019", ["2017"] = "2017",
@@ -1523,6 +1535,7 @@ local function presetFiles(preset)
 	for key, value in pairs(preset.choices or {}) do config.Choices[key] = value end
 	files[CONFIG_FILE] = encode(config) or files[CONFIG_FILE] or "{}"
 	files[TOPBAR_PICK_FILE] = encode({ Pick = preset.topbar }) or files[TOPBAR_PICK_FILE]
+	files[ANIM_FILE] = encode({ Animation2007 = preset.anim2007 == true }) or files[ANIM_FILE]
 	-- the setup's answers: this year's GUI first, then the others as they were last given (a preset's own answers,
 	-- when it has them, in place of those)
 	local answers = { { q = TOPBAR_QUESTION, a = preset.topbar }, { q = TOPBAR_QUESTION, a = "confirm" } }
