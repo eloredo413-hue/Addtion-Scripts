@@ -1324,7 +1324,8 @@ local PRESETS = {
 		extra = { isRemoveLightingEnabled = true, isNoShadowsEnabled = true, isOldMoonEnabled = true, isHideGameGuiEnabled = true,
 			isUGCRemoverEnabled = true, isOldDecalEnabled = false, isHealthESPEnabled = true },
 		physicsCamera = "none",
-		answers = setup({ { "safeChat", "No" }, { "backpack", "No" }, { "animations", "2008" }, { "sounds", "No" },
+		-- (no animations picked for 2005, the user asked: "Normal", the game's own)
+		answers = setup({ { "safeChat", "No" }, { "backpack", "No" }, { "animations", "Normal" }, { "sounds", "No" },
 			{ "mobileJump", "No" }, { "body2006", "No" }, { "explosion", "2006" }, { "terrain", "none" }, { "emotes", "No" } }),
 		choices = { SafeChat = false, Sounds = false, MobileJump = false, Body2006 = false, Emotes = false } },
 	era { name = "2006", resetOld = true, topbar = "2006", note = "2006 plastic, the 2006 avatar, remove lighting, no shadows, 2006-07 lighting, lens flare, night sky, old moon, old decal rendering, 2006 physics + 2007 camera",
