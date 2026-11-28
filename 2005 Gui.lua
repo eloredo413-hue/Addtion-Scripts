@@ -2800,7 +2800,10 @@ local function rebuild3DBumpsForPart(part)
 	end
 
 	-- Only truly massive map baseplates (>= 128x128) use the baseplate pool; all sidewalks, roads, plates, and bricks get their own attached Bumps2005!
-	if part.Size.X >= 128 and part.Size.Z >= 128 then
+	-- (Addtion-Scripts) from 64 x 64: a floor smaller than 128 got its own studs only in a fixed 36-stud square round you,
+	-- whatever the range (the user's recording: the studs ended at the same line from 15 to 1000); the pool follows the
+	-- range, fills what you look at and adds the far rows
+	if part.Size.X >= 64 and part.Size.Z >= 64 then
 		trackedBaseplates[part] = true
 		return
 	end
