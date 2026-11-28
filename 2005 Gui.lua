@@ -3254,12 +3254,18 @@ do
 									end
 									local len = b - a + 0.56
 									local mid = (a + b) * 0.5
+									-- (far off, a 0.14-high stud is far under a pixel and a phone doesn't draw it at all, so the row grows
+									-- taller with distance (0.14 up to 80 studs away, then in step with it) and stays a visible line)
+									local dRun, dRow = mid - camRun, row - camRow
+									local dist = math.sqrt(dRun * dRun + dRow * dRow)
+									local h = 0.14 * math.max(1, dist / 80)
+									local y = topY - 0.07 + h * 0.5
 									if alongX then
-										r.Size = Vector3.new(len, 0.14, 0.56)
-										r.CFrame = bpCF * CFrame.new(mid, topY, row)
+										r.Size = Vector3.new(len, h, 0.56)
+										r.CFrame = bpCF * CFrame.new(mid, y, row)
 									else
-										r.Size = Vector3.new(0.56, 0.14, len)
-										r.CFrame = bpCF * CFrame.new(row, topY, mid)
+										r.Size = Vector3.new(0.56, h, len)
+										r.CFrame = bpCF * CFrame.new(row, y, mid)
 									end
 									-- (a little darker than the baseplate, like a stud's shaded side: far off, the same grey vanished into
 									-- the floor and the rows didn't show)
