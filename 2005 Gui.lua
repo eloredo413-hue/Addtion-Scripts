@@ -3261,7 +3261,9 @@ do
 										r.Size = Vector3.new(0.56, 0.14, len)
 										r.CFrame = bpCF * CFrame.new(row, topY, mid)
 									end
-									r.Color = col
+									-- (a little darker than the baseplate, like a stud's shaded side: far off, the same grey vanished into
+									-- the floor and the rows didn't show)
+									r.Color = col:Lerp(Color3.new(0, 0, 0), 0.16)
 									r.Transparency = trans
 								end
 								for ri = math.max(1, math.ceil(camRow - R + rowOff)), math.min(rowCount, math.floor(camRow + R + rowOff)) do
@@ -3299,6 +3301,11 @@ do
 								end
 							end
 							hideFar(farIdx + 1)
+							if farIdx > 0 and not S.saidFarStuds then
+								S.saidFarStuds = true
+								print("[2005] 3D studs: out to " .. tostring(rLimit) .. " studs in front (" .. farIdx .. " far stud rows past "
+									.. FRONT_MAX .. ")")
+							end
 						end
 					else
 						hideBaseplatePool()
