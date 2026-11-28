@@ -2182,7 +2182,7 @@ do
 				do
 					-- (dragging the screen turns the view any way in first person too, up, down, sideways and right round
 					-- behind you, the user asked.) Walking turns you as the old turning keys did: the stick pushed to the side
-					-- swings the view round that way steadily (up to 180 degrees a second, less on a slant), straight ahead
+					-- swings the view round that way steadily (up to 320 degrees a second, less on a slant: quicker, as in the user's video), straight ahead
 					-- or back doesn't turn it. It goes by the stick, not by the body, so turning the view by hand while you
 					-- walk never feeds back into a spin.
 					if self:IsInFirstPerson() and humanoid then
@@ -2192,7 +2192,7 @@ do
 							local y = findAngleBetweenXZVectors(move.Unit, look.Unit)
 							if IsFinite(y) and math.abs(y) > 0.05 and math.abs(y) < 2.6 then
 								local dt = math.min(0.1, timeDelta)
-								local rate = math.rad(180) * math.sin(math.abs(y)) * math.min(1, move.Magnitude)
+								local rate = math.rad(320) * math.sin(math.abs(y)) * math.min(1, move.Magnitude)
 								local step = math.min(math.abs(y), rate * dt)
 								self.RotateInput = self.RotateInput + Vector2.new((y > 0) and step or -step, 0)
 							end
