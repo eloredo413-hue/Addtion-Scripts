@@ -1499,6 +1499,31 @@ end
 -- The 2007 animations for 2007 to 2010, the user asked: only them on R6, not Bloxy's 2008 ones with them (the animations
 -- question is answered "2007", which also moves the setup on as "Normal"; on R15 it is given as 2008 FE). Every preset
 -- says whether the 2007 animation is on, so one left on from before never runs alongside another year's animations.
+-- The colour limiter (the hammer's 2005 / 2006 / 2012 colours) off for every preset, and the old camera sound on from 2006
+-- to 2012 (off for the rest), the user asked
+local CAMERA_SOUND_PRESETS = { ["2006"] = true, ["2007"] = true, ["2008"] = true, ["2010"] = true, ["2011"] = true, ["2012"] = true }
+for _, preset in ipairs(PRESETS) do
+	preset.config.is2005ColorsEnabled = false
+	preset.config.is2006ColorsEnabled = false
+	preset.config.is2012ColorsEnabled = false
+	preset.config.isOldCameraSoundEnabled = CAMERA_SOUND_PRESETS[preset.name] == true
+end
+-- Old sounds on for every preset from 2006 up to 2014, the user asked; not 2005 (2008 said No, and 2010 / 2011 didn't answer, so
+-- whatever was given last stayed)
+local OLD_SOUNDS_PRESETS = { ["2006"] = true, ["2007"] = true, ["2008"] = true, ["2010"] = true,
+	["2011"] = true, ["2012"] = true, ["2013"] = true, ["2013 - early 2014"] = true, ["2014"] = true }
+for _, preset in ipairs(PRESETS) do
+	if OLD_SOUNDS_PRESETS[preset.name] then
+		preset.answers = preset.answers or {}
+		local found = false
+		for _, step in ipairs(preset.answers) do
+			if step.q == SQ.sounds then step.a = "Yes" found = true end
+		end
+		if not found then table.insert(preset.answers, { q = SQ.sounds, a = "Yes" }) end
+		preset.choices = preset.choices or {}
+		preset.choices.Sounds = true
+	end
+end
 local ANIM_2007_PRESETS = { ["2007"] = true, ["2008"] = true, ["2010"] = true }
 for _, preset in ipairs(PRESETS) do
 	preset.anim2007 = ANIM_2007_PRESETS[preset.name] == true
