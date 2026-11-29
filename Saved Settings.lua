@@ -1366,10 +1366,14 @@ local PRESETS = {
 	-- 2008 physics; its camera is the 2007 one, as in the 2008 preset)
 	era { name = "2010", resetOld = true, topbar = "2010", note = "2010 plastic, remove pro, old safe chat, all players, 2008 physics + 2007 camera",
 		hideControls = true, material = "is2010MaterialsEnabled",
-		extra = { isUGCRemoverEnabled = false, isOldDecalEnabled = false, isHealthESPEnabled = true, isRemoveProEnabled = true, isAllPlayersEnabled = true },
+		extra = { isUGCRemoverEnabled = false, isOldDecalEnabled = false, isHealthESPEnabled = true, isRemoveProEnabled = true, isAllPlayersEnabled = true,
+			ExplosionStyle = "2010" },
 		physicsCamera = "both2008",
-		answers = setup({ { "safeChat", "Yes" }, { "animations", "2008" }, { "mobileJump", "No" }, { "forcefield", "2008(r6 only)" }, { "terrain", "none" }, { "emotes", "No" } }),
-		choices = { Forcefield = "2008", SafeChat = true, MobileJump = false, Emotes = false } },
+		-- (the 2012 studs and the 2010 explosion, the user said: left unanswered, the 2008 preset's 2008 studs and 2007
+		-- explosion stayed)
+		answers = setup({ { "safeChat", "Yes" }, { "animations", "2008" }, { "textures", "2012 textures" }, { "mobileJump", "No" },
+			{ "forcefield", "2008(r6 only)" }, { "explosion", "2010" }, { "terrain", "none" }, { "emotes", "No" } }),
+		choices = { Forcefield = "2008", SafeChat = true, MobileJump = false, Emotes = false, Textures = "2012" } },
 	-- 2011 - 2013, from the user's videos (the hammer's options and the setup's answers as they gave them; the avatar and
 	-- colour dropdowns and the 2012 / 2013 materials were shut in the 2012 and 2013 videos, so the 2011 video's are used).
 	-- No skybox in any of them.
