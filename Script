@@ -578,6 +578,15 @@ local URL_PARTICLES_GIST    = "https://gist.githubusercontent.com/eloredo413-hue
 local URL_FF_HOOK           = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/FF%20Fix%20Hook.lua"
 local URL_FF_HOOK_GIST      = "https://gist.githubusercontent.com/eloredo413-hue/9e58eeb1d7f18ec52d456b9222281a79/raw/366f8a1443c39542db0e9e282333d45d97411cb8/FF%2520Fix%2520Hook"
 
+-- 2010 hook (gist): swaps Bloxy's original 2010 GUI for the new one. It did so only while a setup question was on screen;
+-- with the setup's < > (and the presets, and "skip setup") the picks load after the last question, so the original
+-- 2010 GUI came up (the user). patch2010Hook takes that condition out: Bloxy's 2010 GUI code is always swapped.
+local URL_2010_HOOK = "https://gist.githubusercontent.com/eloredo413-hue/f156101652b68d2fdcbbeae4dc0481d6/raw/028c65e676eda5d90f9c3a0595347b102df2a0b9/2010%2520hook"
+local function patch2010Hook(src)
+    local patched, n = string.gsub(src, "if%s+wizardActive%s+and%s+type%(code%)", "if type(code)")
+    if n == 0 then warn("[Loader] 2010 hook: its setup-only condition wasn't found, so it is left as it is") end
+    return patched
+end
 local mainAddons = {
     -- FF Fix Hook goes first: it hooks loadstring itself, so it has to see the real one
     -- before the other hooks below wrap it.
@@ -587,7 +596,7 @@ local mainAddons = {
     URL_HAMMER_1,
     URL_PARTICLES,
     URL_WIZARD_SMOOTH,
-    "https://gist.githubusercontent.com/eloredo413-hue/f156101652b68d2fdcbbeae4dc0481d6/raw/028c65e676eda5d90f9c3a0595347b102df2a0b9/2010%2520hook",
+    URL_2010_HOOK,
     URL_OLD_PHYSICS,
     URL_EXPLOSION,
 }
@@ -896,7 +905,8 @@ local function patchQuickTextures(src)
     return src
 end
 for i, url in ipairs(mainAddons) do
-    local _, why = loadUrl(url, "addon" .. i, url == URL_QUICK_TEXTURES and patchQuickTextures or nil)
+    local patch = (url == URL_QUICK_TEXTURES and patchQuickTextures) or (url == URL_2010_HOOK and patch2010Hook) or nil
+    local _, why = loadUrl(url, "addon" .. i, patch)
     if why == "download" and url == URL_WIZARD_SMOOTH then
         -- (not v9 any more: it hooks __namecall, which gets in the way of a lot of games)
         warn("[Loader] Wizard smooth couldn't be downloaded: the setup works as Bloxy's own, without it")
