@@ -3453,6 +3453,22 @@ end
         getgenv().BloxyEra = era
         getgenv().BloxyTopbarRaw = tostring(raw)
 
+        -- THE 2023 OLD INVITE MENU for every GUI before 2023 new (the user): the three invite flags off, as the 2021 and 2023 old
+        -- GUIs set them, so the invite menu is the 2023 old one (the 2023 escape menu keeps its original invite menu, and
+        -- Roblox's own invite prompt is the older one). Some flags are read when the game starts: then it shows from the next join.
+        do
+            local pickNow = string.lower(tostring(getgenv().BloxyTopbarPick or raw or ""))
+            local modern = string.find(pickNow, "2023 new", 1, true) or string.find(pickNow, "2023_wip", 1, true)
+                or string.find(pickNow, "2024", 1, true) or string.find(pickNow, "w.i.p", 1, true)
+            if not modern and type(setfflag) == "function" and not getgenv().BPInviteFlagsSet then
+                getgenv().BPInviteFlagsSet = true
+                pcall(function() setfflag("EnableNewInviteMenuIXP2", "False") end)
+                pcall(function() setfflag("LuaInExperienceCoreScriptsGameInviteUnificationV3", "False") end)
+                pcall(function() setfflag("EnableUniversalAppGameInviteUnification", "False") end)
+                print("[Loader] the 2023 old invite menu: the invite flags are off")
+            end
+        end
+
         -- LEGACY DISCONNECT MESSAGE: with the (later) 2015 / 2016 / 2017 GUIs a disconnect shows as the
         -- old red bar under the top bar (Legacy Disconnect.lua), no box or blur. The real pick is used (More guis'
         -- 2017 / 2019 save as "2023").
