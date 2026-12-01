@@ -356,6 +356,29 @@ local scriptToRun = diagnosticsHeader .. [=[
     if not menuSource then
         showStatus("2023 ESC menu NOT loaded: " .. tostring(menuProblem) .. ". Roblox's own menu is in use - rejoin and run the script again.", RED, 30)
     else
+        -- (Addtion-Scripts) THE 2023 INVITE POPUP (the user's video): "Invite friends to join" opens the dark 2023
+        -- "Invite Friends" popup, not the old invite list. Started here, in the payload, because after the rejoin only the
+        -- payload runs (not the loader).
+        pcall(function()
+            local inviteSrc = game:HttpGet("https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/2023%20Invite%20Menu.lua")
+            local inviteFn = loadstring(inviteSrc)
+            if inviteFn then inviteFn() end
+        end)
+        -- (the 2023 escape menu's own "Invite friends to join" row asks for the popup first; its old list only if it can't open)
+        do
+            local ROW_CLICK = 'Connect(Row.MouseButton1Click, function() if OpenInviteFriends then OpenInviteFriends() end end)'
+            local at, stop = string.find(menuSource, ROW_CLICK, 1, true)
+            if at then
+                menuSource = string.sub(menuSource, 1, at - 1)
+                    .. 'Connect(Row.MouseButton1Click, function() local BPE = (getgenv and getgenv()) or _G '
+                    .. 'if type(BPE.BPOpenInvite2023) == "function" and BPE.BPOpenInvite2023(ScreenGui) then return end '
+                    .. 'if OpenInviteFriends then OpenInviteFriends() end end)'
+                    .. string.sub(menuSource, stop + 1)
+                print("[Payload] the escape menu's Invite friends opens the 2023 invite popup")
+            else
+                warn("[Payload] the escape menu's Invite friends row wasn't found: its own invite list stays")
+            end
+        end
         local chunk, compileError = loadstring(menuSource)
         if not chunk then
             showStatus("2023 ESC menu " .. tostring(menuTag) .. " did not compile: " .. tostring(compileError), RED, 30)
