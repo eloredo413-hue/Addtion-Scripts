@@ -32,6 +32,9 @@ local CONFIG = {
 	SkipCharacters = true,      -- Skip all player avatars, NPC Humanoid models, and Accessories
 	WatchNewParts = true,       -- Automatically convert newly added Parts in Workspace
 	OverlayOffset = 0.002,      -- Tiny size offset (studs) to prevent Z-fighting on textured/flat faces
+	-- (Addtion-Scripts) the texture overlay a little further out than the face caps (0.002), so textures (the stud
+	-- textures too) never flicker against them
+	TextureOverlayOffset = 0.012,
 	BatchYieldCount = 150,      -- Yield 1 frame every N parts to avoid lag spikes on large maps
 }
 
@@ -102,7 +105,7 @@ local function getOrCreateOverlay(part)
 	local overlay = Instance.new("Part")
 	overlay.Name = "__BevelTextureOverlay"
 	overlay:SetAttribute("IsBevelOverlay", true)
-	overlay.Size = part.Size + Vector3.new(CONFIG.OverlayOffset, CONFIG.OverlayOffset, CONFIG.OverlayOffset)
+	overlay.Size = part.Size + Vector3.new(CONFIG.TextureOverlayOffset, CONFIG.TextureOverlayOffset, CONFIG.TextureOverlayOffset)
 	overlay.CFrame = part.CFrame
 	overlay.Transparency = 1
 	overlay.CanCollide = false
@@ -123,6 +126,41 @@ local function getOrCreateOverlay(part)
 	return overlay
 end
 
+-- (Addtion-Scripts) a face with a stud / inlet surface: the bevel mesh and the face caps draw no surfaces, so the face gets
+-- the stud picture the stud textures script uses (the same ids). When that script puts its own texture on the face, this
+-- one goes, so there are never two.
+local SURFACE_FACES = { TopSurface = Enum.NormalId.Top, BottomSurface = Enum.NormalId.Bottom, FrontSurface = Enum.NormalId.Front,
+	BackSurface = Enum.NormalId.Back, LeftSurface = Enum.NormalId.Left, RightSurface = Enum.NormalId.Right }
+local SURFACE_PICTURES = {
+	[Enum.SurfaceType.Studs] = { "16120867196", 1 },
+	[Enum.SurfaceType.Inlet] = { "75701694924031", 1 },
+	[Enum.SurfaceType.Universal] = { "18690677546", 2 },
+	[Enum.SurfaceType.Weld] = { "18690671328", 2 },
+	[Enum.SurfaceType.Glue] = { "18690673586", 2 },
+}
+local function addSurfaceStuds(part, overlay)
+	for prop, face in pairs(SURFACE_FACES) do
+		local ok, surface = pcall(function() return part[prop] end)
+		local pic = ok and SURFACE_PICTURES[surface]
+		local hasRetro = overlay:FindFirstChild("RetroTexture_" .. face.Name) or part:FindFirstChild("RetroTexture_" .. face.Name)
+		if pic and not hasRetro and not overlay:FindFirstChild("BevelStuds_" .. face.Name) then
+			local t = Instance.new("Texture")
+			t.Name = "BevelStuds_" .. face.Name
+			t.Face = face
+			t.Texture = "rbxthumb://type=Asset&id=" .. pic[1] .. "&w=420&h=420"
+			t.StudsPerTileU = pic[2]
+			t.StudsPerTileV = pic[2]
+			t.Transparency = part.Transparency
+			t.Parent = overlay
+		end
+	end
+end
+local function dropOwnStudsFor(overlay, retro)
+	local face = string.match(retro.Name, "^RetroTexture_(.+)$")
+	local own = face and overlay:FindFirstChild("BevelStuds_" .. face)
+	if own then own:Destroy() end
+end
+
 local function moveTexturesToOverlay(part)
 	local toMove = {}
 	for _, child in ipairs(part:GetChildren()) do
@@ -131,13 +169,22 @@ local function moveTexturesToOverlay(part)
 		end
 	end
 
-	if #toMove > 0 then
+	local hasSurface = false
+	for prop in pairs(SURFACE_FACES) do
+		local ok, surface = pcall(function() return part[prop] end)
+		if ok and SURFACE_PICTURES[surface] then hasSurface = true break end
+	end
+	if #toMove > 0 or hasSurface then
 		local overlay = getOrCreateOverlay(part)
 		for _, item in ipairs(toMove) do
 			pcall(function()
 				item.Parent = overlay
 			end)
 		end
+		for _, item in ipairs(toMove) do
+			if string.find(item.Name, "^RetroTexture_") then dropOwnStudsFor(overlay, item) end
+		end
+		addSurfaceStuds(part, overlay)
 	end
 end
 
@@ -255,34 +302,28 @@ local function checkEditableMeshSupport()
 end
 
 local function bindEditableMeshProperties(part)
-	local ignoringTransparencyChange = false
-
 	local function getMesh()
 		local v = part:FindFirstChild("__BevelVisual")
 		return (v and v:IsA("MeshPart")) and v or nil
 	end
 
+	-- (Addtion-Scripts) the part is hidden on this screen only (LocalTransparencyModifier), its own Transparency left as
+	-- it is: the stud textures script skips a part whose Transparency is 1, so a bevelled part had no stud textures
 	local function hideOriginalPart()
-		ignoringTransparencyChange = true
-		part.Transparency = 1
-		ignoringTransparencyChange = false
+		if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
 	end
 
 	hideOriginalPart()
 
 	trackPart(part, part:GetPropertyChangedSignal("Transparency"):Connect(function()
-		if ignoringTransparencyChange then return end
 		local mesh = getMesh()
 		if not mesh then return end
-		local newT = part.Transparency
-		part:SetAttribute("OriginalTransparency", newT)
-		mesh.Transparency = newT
-		hideOriginalPart()
+		part:SetAttribute("OriginalTransparency", part.Transparency)
+		mesh.Transparency = part.Transparency
 	end))
 
 	trackPart(part, part:GetPropertyChangedSignal("LocalTransparencyModifier"):Connect(function()
-		local mesh = getMesh()
-		if mesh then mesh.LocalTransparencyModifier = part.LocalTransparencyModifier end
+		if getMesh() then hideOriginalPart() end
 	end))
 
 	trackPart(part, part:GetPropertyChangedSignal("Color"):Connect(function()
@@ -390,8 +431,7 @@ local function applyMeshVisual(part, isResize)
 			bevelMesh:SetAttribute("IsBevelOverlay", true)
 			bevelMesh.Color = part.Color
 			bevelMesh.Material = part.Material
-			bevelMesh.Transparency = origTransparency
-			bevelMesh.LocalTransparencyModifier = part.LocalTransparencyModifier
+			bevelMesh.Transparency = part.Transparency
 			bevelMesh.Reflectance = part.Reflectance
 			bevelMesh.CFrame = part.CFrame
 			bevelMesh.CanCollide = false
@@ -448,7 +488,7 @@ local function syncSizes(part)
 
 	local overlay = part:FindFirstChild("__BevelTextureOverlay")
 	if overlay and overlay:IsA("Part") then
-		overlay.Size = s + Vector3.new(CONFIG.OverlayOffset, CONFIG.OverlayOffset, CONFIG.OverlayOffset)
+		overlay.Size = s + Vector3.new(CONFIG.TextureOverlayOffset, CONFIG.TextureOverlayOffset, CONFIG.TextureOverlayOffset)
 	end
 end
 
@@ -494,6 +534,7 @@ local function convertPart(inst)
 						pcall(function()
 							child.Parent = overlay
 						end)
+						if string.find(child.Name, "^RetroTexture_") then dropOwnStudsFor(overlay, child) end
 					end
 				end)
 			end
@@ -515,7 +556,11 @@ local function restorePart(part)
 		local overlay = part:FindFirstChild("__BevelTextureOverlay")
 		if overlay then
 			for _, child in ipairs(overlay:GetChildren()) do
-				if isTextureOrDecal(child) then child.Parent = part end
+				if string.find(child.Name, "^BevelStuds_") then
+					child:Destroy()
+				elseif isTextureOrDecal(child) then
+					child.Parent = part
+				end
 			end
 			overlay:Destroy()
 		end
@@ -526,8 +571,7 @@ local function restorePart(part)
 			local cap = part:FindFirstChild("__BevelFlatCap_" .. i)
 			if cap then cap:Destroy() end
 		end
-		local orig = part:GetAttribute("OriginalTransparency")
-		if hadMeshPart and type(orig) == "number" then part.Transparency = orig end
+		if hadMeshPart then part.LocalTransparencyModifier = 0 end
 		part:SetAttribute("OriginalTransparency", nil)
 		part:SetAttribute("OldBevelApplied", nil)
 	end)
