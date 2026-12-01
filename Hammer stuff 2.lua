@@ -89,6 +89,8 @@ task.spawn(function()
 		isIWLighting2019Enabled = config.isIWLighting2019Enabled or false,
 		isIWLighting2020Enabled = config.isIWLighting2020Enabled or false,
 		isOldMoonEnabled        = config.isOldMoonEnabled or false,
+		isEvenOlderMoonEnabled  = config.isEvenOlderMoonEnabled or false,
+		isBevelPartsEnabled     = config.isBevelPartsEnabled or false,
 		is2014ShadowsEnabled    = config.is2014ShadowsEnabled or false,
 		isSlipperyWalkEnabled   = config.isSlipperyWalkEnabled or false,
 		isChatBarEnabled        = config.isChatBarEnabled or false,
@@ -4152,6 +4154,44 @@ task.spawn(function()
 	end
 
 	------------------------------------------------------------
+	-- 17B2. BEVEL PARTS (Bevel Parts.lua in this repo, the user's script) and EVEN OLDER MOON (Even Older Moon.lua,
+	-- the user's 2005 - 2010 daytime moon). Each a script of its own with its own cleanup: unticking puts things back.
+	------------------------------------------------------------
+	do
+		local genv = (getgenv and getgenv()) or _G
+		local function remoteOption(url, cleanupName, stateKey, label)
+			local loading = false
+			local function cleanup()
+				local fn = genv[cleanupName]
+				if type(fn) == "function" then pcall(fn) end
+			end
+			local function apply()
+				if loading then return end
+				loading = true
+				task.spawn(function()
+					local ok, err = pcall(function()
+						loadstring(game:HttpGet(url .. "?v=" .. tostring(os.time())))()
+					end)
+					loading = false
+					if not ok then
+						warn("[" .. label .. "] couldn't load: " .. tostring(err))
+						return
+					end
+					-- unticked while it was downloading
+					if not state[stateKey] then cleanup() end
+				end)
+			end
+			return apply, cleanup
+		end
+		actions.applyBevelParts, actions.restoreBevelParts = remoteOption(
+			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Bevel%20Parts.lua",
+			"__BevelPartsCleanup", "isBevelPartsEnabled", "Bevel Parts")
+		actions.applyEvenOlderMoon, actions.restoreEvenOlderMoon = remoteOption(
+			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Even%20Older%20Moon.lua",
+			"ClassicDayMoonCleanup", "isEvenOlderMoonEnabled", "Even Older Moon")
+	end
+
+	------------------------------------------------------------
 	-- 17C. UGC REMOVER (UGC Remover.lua in this repo)
 	-- Every player's UGC items (made by players, not Roblox) swapped on your screen for the closest item Roblox
 	-- made itself (the same kind, found in the catalog by the words of its name). Unticking puts them back.
@@ -5563,6 +5603,18 @@ task.spawn(function()
 	})
 
 	createAddonRow({
+		containerName = "BevelPartsContainer",
+		checkboxName  = "BevelPartsCheckbox",
+		helpName      = "BevelPartsHelpButton",
+		label         = "bevel parts",
+		yPos          = startY + 13 * ROW_HEIGHT,
+		stateKey      = "isBevelPartsEnabled",
+		onEnable      = actions.applyBevelParts,
+		onDisable     = actions.restoreBevelParts,
+		helpText      = "Bricks with the slightly bevelled edges of 2008 - 2012 (after MaximumADHD's Super Nostalgia Zone): every plain block gets thin chamfered edges and corners, with its textures and decals kept on all sides, and it follows the part's colour, material, size and see-through as they change. Players, NPCs and hats are left alone. Untick to put every part back."
+	})
+
+	createAddonRow({
 		containerName = "OldMoonContainer",
 		checkboxName  = "OldMoonCheckbox",
 		helpName      = "OldMoonHelpButton",
@@ -5571,7 +5623,21 @@ task.spawn(function()
 		stateKey      = "isOldMoonEnabled",
 		onEnable      = actions.applyOldMoon,
 		onDisable     = actions.restoreOldMoon,
-		helpText      = "From Rowind: the old moon. Roblox's own moon is hidden and a big faint moon is drawn far away instead, fading in at dusk (clearest 18:00 - 23:00), out at dawn, with a faint ghost of it by day. Follows the game's clock. Not shown if the game's sky hides the sun and moon. The moon picture is Rowind's: if it doesn't load in a game, nothing shows. Untick to put the game's moon back."
+		helpText      = "From Rowind: the old moon. Roblox's own moon is hidden and a big faint moon is drawn far away instead, fading in at dusk (clearest 18:00 - 23:00), out at dawn, with a faint ghost of it by day. Follows the game's clock. Not shown if the game's sky hides the sun and moon. The moon picture is Rowind's: if it doesn't load in a game, nothing shows. Untick to put the game's moon back.",
+		exclusiveWith = { "isEvenOlderMoonEnabled" },
+	})
+
+	createAddonRow({
+		containerName = "EvenOlderMoonContainer",
+		checkboxName  = "EvenOlderMoonCheckbox",
+		helpName      = "EvenOlderMoonHelpButton",
+		label         = "even older moon",
+		yPos          = startY,
+		stateKey      = "isEvenOlderMoonEnabled",
+		onEnable      = actions.applyEvenOlderMoon,
+		onDisable     = actions.restoreEvenOlderMoon,
+		exclusiveWith = { "isOldMoonEnabled" },
+		helpText      = "The moon of 2005 - 2010, older than the old moon: Roblox's classic moon picture sitting in the daytime sky (high up in one place), without making it night. It hides at night so it isn't there twice. The old moon goes off when this is ticked, and this one when the old moon is. Untick to take it away."
 	})
 
 	createAddonRow({
@@ -6322,7 +6388,9 @@ task.spawn(function()
 	-- iw legacy lighting and / or a lighting era (one script, worked out from the saved ticks)
 	task.spawn(actions.syncIWLighting)
 	if state.is2013DynamicEnabled then task.spawn(actions.apply2013Dynamic) end
-	if state.isOldMoonEnabled then task.spawn(actions.applyOldMoon) end
+	if state.isOldMoonEnabled then task.spawn(actions.applyOldMoon)
+	elseif state.isEvenOlderMoonEnabled then task.spawn(actions.applyEvenOlderMoon) end
+	if state.isBevelPartsEnabled then task.spawn(actions.applyBevelParts) end
 	if state.is2014ShadowsEnabled then task.spawn(actions.apply2014Shadows) end
 	if state.isSlipperyWalkEnabled then task.spawn(actions.applySlipperyWalk) end
 	if state.is2015AudioEnabled then task.spawn(actions.apply2015Audio)
