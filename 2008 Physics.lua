@@ -178,6 +178,7 @@ local CLIMB_START_TIME = 0.15   -- ...for this long (seconds)
 local CLIMB_START_FACING = 0.6  -- ...with the stick pointing where you face (at the part)
 local CLIMB_CHEST = 2           -- (improved) studs above the climbing box: the chest box, where a wall shows up as big
 local CLIMB_GRACE = 0.25        -- (improved) seconds a climb holds on across a gap between two rungs
+local TRUSS_SIDE_SPEED = 12 -- (studs a second, left and right along a Roblox truss / ladder)
 local function startClimbingFWM(o)
 	-- o: character, humanoid, rootPart, torso, isR15, hipBase() (R15: the body's own hip height), timePeriod,
 	-- canStart() (FWM: not gliding, not tripped)
@@ -192,6 +193,7 @@ local function startClimbingFWM(o)
 	local overlap = OverlapParams.new()
 	overlap.FilterDescendantsInstances = { character, workspace.CurrentCamera }
 	overlap.RespectCanCollide = true
+	local trussFacing = nil -- (Roblox's own truss climbing: the way you faced it as you got on)
 	local lift = Instance.new("BodyVelocity") -- FWM's ClimbLift
 	lift.Name = "ClimbLift"
 	lift.Velocity = Vector3.new(0, 0, 0)
@@ -313,6 +315,28 @@ local function startClimbingFWM(o)
 			end
 		else
 			releasedAt = nil
+		end
+		-- (Addtion-Scripts) Roblox's own truss / ladder climbing: left and right along it with the stick (R6 and R15: moved
+		-- along it directly, a push of force lost to Roblox's own climbing hold on a heavier R15 body), as in 2006's
+		if not climbing and humanoid:GetState() == Enum.HumanoidStateType.Climbing then
+			trussFacing = trussFacing or flatLook()
+			local push = md * XZ
+			local side = push - trussFacing * push:Dot(trussFacing)
+			if md.Magnitude >= 0.1 and side.Magnitude > 0.05 then
+				local step = side * TRUSS_SIDE_SPEED * dt
+				local blocked = false
+				pcall(function()
+					local params = RaycastParams.new()
+					params.FilterType = Enum.RaycastFilterType.Exclude
+					params.FilterDescendantsInstances = { character }
+					local hit = workspace:Raycast(rootPart.Position, step.Unit * (step.Magnitude + 1.2), params)
+					blocked = hit ~= nil and not hit.Instance:IsA("TrussPart")
+				end)
+				if not blocked then rootPart.CFrame = rootPart.CFrame + step end
+			end
+			return
+		elseif trussFacing then
+			trussFacing = nil
 		end
 		if not climbing then
 			-- (improved) only while you walk into it and it holds you back, and not trim on a wall

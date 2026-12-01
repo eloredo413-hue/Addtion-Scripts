@@ -332,7 +332,19 @@ local function startClimbingFWM(o)
             local side = push - trussFacing * push:Dot(trussFacing)
             if md.Magnitude >= 0.1 and side.Magnitude > 0.05 then
                 -- (only a stick that points sideways: straight at it, Roblox climbs you as it does)
-                lift.Velocity = side * TRUSS_SIDE_SPEED
+                -- (Addtion-Scripts) moved along it directly, R6 and R15 alike: a push of force lost to Roblox's own
+                -- climbing hold on a heavier R15 body, so it couldn't go left or right (the user). Stops at a wall.
+                local step = side * TRUSS_SIDE_SPEED * dt
+                local blocked = false
+                pcall(function()
+                    local params = RaycastParams.new()
+                    params.FilterType = Enum.RaycastFilterType.Exclude
+                    params.FilterDescendantsInstances = { character }
+                    local hit = workspace:Raycast(rootPart.Position, step.Unit * (step.Magnitude + 1.2), params)
+                    blocked = hit ~= nil and not hit.Instance:IsA("TrussPart")
+                end)
+                if not blocked then rootPart.CFrame = rootPart.CFrame + step end
+                lift.Velocity = Vector3.new(0, 0, 0)
                 wobbleT = wobbleT + dt
                 local amount = math.rad(CLIMB_WOBBLE_DEG) * math.clamp(0.5 + side.Magnitude / 2, 0.5, 1)
                 local w = wobbleT * CLIMB_WOBBLE_HZ * 2 * math.pi

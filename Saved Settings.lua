@@ -168,6 +168,8 @@ local HAMMER_BOXES = {
 	OldHealthBarCheckbox = "isOldHealthBarEnabled",
 	NightSky2008Checkbox = "is2008NightSkyEnabled",
 	Shapes2006Checkbox = "is2006ShapesEnabled",
+	BevelPartsCheckbox = "isBevelPartsEnabled",
+	EvenOlderMoonCheckbox = "isEvenOlderMoonEnabled",
 	UGCRemoverCheckbox = "isUGCRemoverEnabled",
 	AllPlayersCheckbox = "isAllPlayersEnabled",
 	FpsCapCheckbox = "isFpsCapEnabled",
@@ -1508,10 +1510,40 @@ for _, preset in ipairs(PRESETS) do
 	preset.config.is2012ColorsEnabled = false
 	preset.config.isOldCameraSoundEnabled = CAMERA_SOUND_PRESETS[preset.name] == true
 end
+-- No leaderboard OFF for 2017, 2019, 2021, 2023 old / new and 2024 (the user asked: the leaderboard shows)
+local LEADERBOARD_SHOWN_PRESETS = { ["2017"] = true, ["2019"] = true, ["2021"] = true, ["2023 old"] = true, ["2023 new"] = true,
+	["2024"] = true }
+-- Bevel parts on for 2008 - 2012 (off for the rest)
+local BEVEL_PRESETS = { ["2008"] = true, ["2010"] = true, ["2011"] = true, ["2012"] = true }
+-- Before 2011, the old moon is the even older one (2005 - 2010): a preset of those years with the old moon on gets the
+-- even older moon in its place; every other preset has the even older moon off
+local EVEN_OLDER_MOON_YEARS = { ["2005"] = true, ["2006"] = true, ["2007"] = true, ["2008"] = true, ["2010"] = true }
+for _, preset in ipairs(PRESETS) do
+	if LEADERBOARD_SHOWN_PRESETS[preset.name] then preset.config.isRemoveLeaderboardEnabled = false end
+	preset.config.isBevelPartsEnabled = BEVEL_PRESETS[preset.name] == true
+	if EVEN_OLDER_MOON_YEARS[preset.name] and preset.config.isOldMoonEnabled then
+		preset.config.isOldMoonEnabled = false
+		preset.config.isEvenOlderMoonEnabled = true
+	else
+		preset.config.isEvenOlderMoonEnabled = false
+	end
+end
+-- 2014: the 2015 audio, and no old sounds (the user asked)
+for _, preset in ipairs(PRESETS) do
+	if preset.name == "2014" then
+		preset.config.is2015AudioEnabled = true
+		preset.config.is2016AudioEnabled = false
+		for _, step in ipairs(preset.answers or {}) do
+			if step.q == SQ.sounds then step.a = "No" end
+		end
+		preset.choices = preset.choices or {}
+		preset.choices.Sounds = false
+	end
+end
 -- Old sounds on for every preset from 2006 up to 2014, the user asked; not 2005 (2008 said No, and 2010 / 2011 didn't answer, so
 -- whatever was given last stayed)
 local OLD_SOUNDS_PRESETS = { ["2006"] = true, ["2007"] = true, ["2008"] = true, ["2010"] = true,
-	["2011"] = true, ["2012"] = true, ["2013"] = true, ["2013 - early 2014"] = true, ["2014"] = true }
+	["2011"] = true, ["2012"] = true, ["2013"] = true, ["2013 - early 2014"] = true }
 for _, preset in ipairs(PRESETS) do
 	if OLD_SOUNDS_PRESETS[preset.name] then
 		preset.answers = preset.answers or {}
