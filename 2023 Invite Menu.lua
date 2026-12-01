@@ -8,7 +8,9 @@
 -- loader and the 2021 / 2023 old GUIs now set. This file puts an invisible button over every escape menu's
 -- "Invite friends to ..." row, so tapping it opens that popup instead of the old list. While the popup is up the
 -- escape menu is hidden (as in 2023 new), and it comes back when the popup is closed.
--- The loader runs it for every GUI before 2023 new. Running it again replaces the earlier copy.
+-- The loader runs it for every GUI before 2023 new, and the 2021 / 2023 old GUIs' payloads run it too (after their
+-- rejoin only the payload runs, not the loader); 2023 old also patches its menu's invite row to call
+-- getgenv().BPOpenInvite2023. Running it again replaces the earlier copy.
 local Env = (getgenv and getgenv()) or _G
 if type(Env.__BPInvite2023Cleanup) == "function" then pcall(Env.__BPInvite2023Cleanup) end
 
@@ -44,8 +46,8 @@ local function restoreMenu()
 	hidden = {}
 end
 
-local function hideMenu(row)
-	local screen = row:FindFirstAncestorWhichIsA("ScreenGui")
+local function hideMenu(from)
+	local screen = from and (from:IsA("ScreenGui") and from or from:FindFirstAncestorWhichIsA("ScreenGui"))
 	local list = { screen }
 	for _, name in ipairs(MENU_EXTRAS) do
 		local extra = CoreGui:FindFirstChild(name)
@@ -64,17 +66,26 @@ local function hideMenu(row)
 	end)
 end
 
-local function openPopup(row, cover)
+-- Opens the popup (hiding the menu `from` is in). True when it opened. Also called by the 2023 escape menu itself:
+-- the 2021 / 2023 old GUIs patch its "Invite friends to join" row to call this first.
+local function openPrompt(from)
 	local player = Players.LocalPlayer
-	if not player then return end
-	hideMenu(row)
+	if not player then return false end
+	pcall(hideMenu, from or CoreGui:FindFirstChild("Settings2016Gui"))
 	local ok, err = pcall(function() SocialService:PromptGameInvite(player) end)
 	if ok then
 		say("the 2023 invite popup is open")
-	else
+		return true
+	end
+	restoreMenu()
+	warn("[2023 Invite Menu] Roblox's invite popup didn't open (" .. tostring(err) .. "): the menu's own list is used")
+	return false
+end
+Env.BPOpenInvite2023 = openPrompt
+
+local function openPopup(row, cover)
+	if not openPrompt(row) then
 		-- (this client won't open it: the menu's own invite list is used from now on)
-		restoreMenu()
-		warn("[2023 Invite Menu] Roblox's invite popup didn't open (" .. tostring(err) .. "): the menu's own list is used")
 		covers[cover] = nil
 		pcall(function() cover:Destroy() end)
 	end
@@ -153,6 +164,7 @@ Env.__BPInvite2023Cleanup = function()
 	for cover in pairs(covers) do pcall(function() cover:Destroy() end) end
 	covers = {}
 	restoreMenu()
+	if Env.BPOpenInvite2023 == openPrompt then Env.BPOpenInvite2023 = nil end
 	Env.__BPInvite2023Cleanup = nil
 end
 
