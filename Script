@@ -855,6 +855,7 @@ end)
 -- could be changed any more (the user asked for both back). Whatever is queued for after a rejoin gets one line in front
 -- that runs Rejoin Return.lua there: it starts Bloxy again (the copy it remembers), then this loader, and keeps Bloxy from
 -- loading its saved topbar again as it starts (that would rejoin again).
+local URL_INVITE_2023 = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/2023%20Invite%20Menu.lua"
 local URL_REJOIN_RETURN = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Rejoin%20Return.lua"
 do
     local genv = getgenv()
@@ -3453,19 +3454,27 @@ end
         getgenv().BloxyEra = era
         getgenv().BloxyTopbarRaw = tostring(raw)
 
-        -- THE 2023 OLD INVITE MENU for every GUI before 2023 new (the user): the three invite flags off, as the 2021 and 2023 old
-        -- GUIs set them, so the invite menu is the 2023 old one (the 2023 escape menu keeps its original invite menu, and
-        -- Roblox's own invite prompt is the older one). Some flags are read when the game starts: then it shows from the next join.
+        -- THE 2023 INVITE MENU for every GUI before 2023 new (the user's video): the three invite flags ON, as in 2023 new,
+        -- so "Invite friends" opens the dark "Invite Friends" popup ("Share with people you know") that fits the screen,
+        -- in the 2023 old escape menu too. Some flags are read when the game starts: then it shows from the next join.
+        -- The 2019 menu (2019 / 2021) has its own old invite list: 2023 Invite Menu.lua makes its button open the popup.
         do
             local pickNow = string.lower(tostring(getgenv().BloxyTopbarPick or raw or ""))
             local modern = string.find(pickNow, "2023 new", 1, true) or string.find(pickNow, "2023_wip", 1, true)
                 or string.find(pickNow, "2024", 1, true) or string.find(pickNow, "w.i.p", 1, true)
             if not modern and type(setfflag) == "function" and not getgenv().BPInviteFlagsSet then
                 getgenv().BPInviteFlagsSet = true
-                pcall(function() setfflag("EnableNewInviteMenuIXP2", "False") end)
-                pcall(function() setfflag("LuaInExperienceCoreScriptsGameInviteUnificationV3", "False") end)
-                pcall(function() setfflag("EnableUniversalAppGameInviteUnification", "False") end)
-                print("[Loader] the 2023 old invite menu: the invite flags are off")
+                pcall(function() setfflag("EnableNewInviteMenuIXP2", "True") end)
+                pcall(function() setfflag("LuaInExperienceCoreScriptsGameInviteUnificationV3", "True") end)
+                pcall(function() setfflag("EnableUniversalAppGameInviteUnification", "True") end)
+                print("[Loader] the 2023 invite menu: the invite flags are on")
+            end
+            if not modern and not getgenv().BPInvite2023Started then
+                getgenv().BPInvite2023Started = true
+                task.spawn(function()
+                    local ok, why = loadUrl(URL_INVITE_2023, "2023 Invite Menu")
+                    if not ok then warn("[Loader] 2023 Invite Menu didn't start: " .. tostring(why)) end
+                end)
             end
         end
 
