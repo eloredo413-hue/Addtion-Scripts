@@ -15,11 +15,11 @@ pcall(function() setfflag("EnableInGameMenuModernization", "True") end)
 pcall(function() setfflag("EnableMenuControlsABTest", "False") end)
 pcall(function() setfflag("EnableV3MenuABTest3", "False") end)
 pcall(function() setfflag("EnableInGameMenuSongbirdABTest", "False") end)
--- (Addtion-Scripts) the 2023 old invite menu: with these three off, the 2023 escape menu keeps its original invite menu
--- and Roblox's own invite prompt is the older one too (the user: the same flags for everything before 2023 new)
-pcall(function() setfflag("EnableNewInviteMenuIXP2", "False") end)
-pcall(function() setfflag("LuaInExperienceCoreScriptsGameInviteUnificationV3", "False") end)
-pcall(function() setfflag("EnableUniversalAppGameInviteUnification", "False") end)
+-- (Addtion-Scripts) the 2023 invite menu (the user's video): with these three on, "Invite friends" opens the dark
+-- "Invite Friends" popup ("Share with people you know"), as in 2023 new; the same flags for everything before 2023 new
+pcall(function() setfflag("EnableNewInviteMenuIXP2", "True") end)
+pcall(function() setfflag("LuaInExperienceCoreScriptsGameInviteUnificationV3", "True") end)
+pcall(function() setfflag("EnableUniversalAppGameInviteUnification", "True") end)
 
 -- (Addtion-Scripts) Say whether this executor can set Roblox flags at all. The look of this GUI comes from the flags
 -- above plus a rejoin; an executor without setfflag (or one that does not keep the flags) leaves Roblox's own menu.
