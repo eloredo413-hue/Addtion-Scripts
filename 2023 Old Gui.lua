@@ -364,20 +364,65 @@ local scriptToRun = diagnosticsHeader .. [=[
             local inviteFn = loadstring(inviteSrc)
             if inviteFn then inviteFn() end
         end)
-        -- (the 2023 escape menu's own "Invite friends to join" row asks for the popup first; its old list only if it can't open)
+        -- (Addtion-Scripts) ROBLOX'S OWN SCREENS FROM THE MENU (the user: Invite friends and View said they opened, but
+        -- nothing showed). The invite popup and View's avatar inspect open inside Roblox's own settings menu, which this
+        -- menu hides as soon as it shows. So the menu gets BPShowNativeWindow(open): it closes itself, lets Roblox's
+        -- menu show (its "NoNativeHide" switch, the hidden parts put back), runs open, and hides Roblox's menu again
+        -- once that has closed. Invite friends opens Roblox's dark invite popup through it, View the avatar inspect.
         do
-            local ROW_CLICK = 'Connect(Row.MouseButton1Click, function() if OpenInviteFriends then OpenInviteFriends() end end)'
-            local at, stop = string.find(menuSource, ROW_CLICK, 1, true)
-            if at then
-                menuSource = string.sub(menuSource, 1, at - 1)
-                    .. 'Connect(Row.MouseButton1Click, function() local BPE = (getgenv and getgenv()) or _G '
-                    .. 'if type(BPE.BPOpenInvite2023) == "function" and BPE.BPOpenInvite2023(ScreenGui) then return end '
-                    .. 'if OpenInviteFriends then OpenInviteFriends() end end)'
-                    .. string.sub(menuSource, stop + 1)
-                print("[Payload] the escape menu's Invite friends opens the 2023 invite popup")
-            else
-                warn("[Payload] the escape menu's Invite friends row wasn't found: its own invite list stays")
+            local patched = {}
+            local function swap(find, replace, plain, what)
+                local at, stop
+                if plain then at, stop = string.find(menuSource, find, 1, true) else at, stop = string.find(menuSource, find) end
+                if at then
+                    menuSource = string.sub(menuSource, 1, at - 1) .. replace .. string.sub(menuSource, stop + 1)
+                    table.insert(patched, what)
+                else
+                    warn("[Payload] escape menu: " .. what .. " not found, left as it was")
+                end
             end
+            swap('Connect(Row.MouseButton1Click, function() if OpenInviteFriends then OpenInviteFriends() end end)',
+                'Connect(Row.MouseButton1Click, function() if type(BPShowNativeWindow) == "function" then '
+                .. 'BPShowNativeWindow(function() SocialService:PromptGameInvite(LocalPlayer) end, "invite") return end '
+                .. 'if OpenInviteFriends then OpenInviteFriends() end end)', true, "Invite friends")
+            swap('GuiService:%s*InspectPlayerFromUserId%(%s*TargetUserId%s*%)',
+                'if type(BPShowNativeWindow) == "function" then BPShowNativeWindow(function() '
+                .. 'GuiService:InspectPlayerFromUserId(TargetUserId) end, "view") else '
+                .. 'GuiService:InspectPlayerFromUserId(TargetUserId) end', false, "View")
+            swap('Api.Instance = Hub', [===[
+BPShowNativeWindow = function(Open, What)
+	local BPE = (getgenv and getgenv()) or _G
+	task.spawn(function()
+		if Hub.Visible then SetVisibility(false, true) end
+		local Waited = 0
+		while NativeCloseRunning and Waited < 3 do Waited = Waited + task.wait(0.05) end
+		Hub.OpenedByNative = false
+		Hub.SuppressNativeOpenUntil = tick() + 600
+		if type(BPE.Settings2016Safe) ~= "table" then BPE.Settings2016Safe = {} end
+		BPE.Settings2016Safe.NoNativeHide = true
+		pcall(function()
+			local RobloxGui = CoreGui:FindFirstChild("RobloxGui")
+			local Shield = RobloxGui and RobloxGui:FindFirstChild("SettingsClippingShield")
+			if Shield then RestoreNativeSettingsSuppressionSnapshot(Shield) end
+		end)
+		pcall(SetTopBarAppEnabled, true)
+		local Ok, Err = pcall(Open)
+		print("[2023 menu] " .. tostring(What) .. ": Roblox's own screen " .. (Ok and "asked for" or ("failed: " .. tostring(Err))))
+		-- back to normal once Roblox's menu has opened and closed again (or it never opened)
+		local Started, SawOpen = tick(), false
+		while Ok and tick() - Started < 600 do
+			if NativeMenuIsOpen() then SawOpen = true elseif SawOpen or tick() - Started > 15 then break end
+			task.wait(0.2)
+		end
+		BPE.Settings2016Safe.NoNativeHide = false
+		Hub.SuppressNativeOpenUntil = tick() + 0.5
+		if not Hub.Visible then pcall(HideNativeSettingsMenu) end
+	end)
+	return true
+end
+do local BPE = (getgenv and getgenv()) or _G BPE.BPEscShowNative = BPShowNativeWindow end
+Api.Instance = Hub]===], true, "Roblox's own screens")
+            print("[Payload] escape menu patched: " .. table.concat(patched, ", "))
         end
         local chunk, compileError = loadstring(menuSource)
         if not chunk then

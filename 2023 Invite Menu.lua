@@ -71,7 +71,14 @@ end
 local function openPrompt(from)
 	local player = Players.LocalPlayer
 	if not player then return false end
-	pcall(hideMenu, from or CoreGui:FindFirstChild("Settings2016Gui"))
+	-- (the 2023 escape menu hides Roblox's own settings menu, which the popup opens in: it opens it its own way)
+	local esc = CoreGui:FindFirstChild("Settings2016Gui")
+	if type(Env.BPEscShowNative) == "function" and (from == nil or from == esc or (esc and from:IsDescendantOf(esc))) then
+		Env.BPEscShowNative(function() SocialService:PromptGameInvite(player) end, "invite")
+		say("the 2023 invite popup is asked for (through the escape menu)")
+		return true
+	end
+	pcall(hideMenu, from or esc)
 	local ok, err = pcall(function() SocialService:PromptGameInvite(player) end)
 	if ok then
 		say("the 2023 invite popup is open")
