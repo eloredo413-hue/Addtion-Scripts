@@ -541,7 +541,9 @@ local scriptToRun = diagnosticsHeader .. [=[
         -- nothing showed). The invite popup and View's avatar inspect open inside Roblox's own settings menu, which this
         -- menu hides as soon as it shows. So the menu gets BPShowNativeWindow(open): it closes itself, lets Roblox's
         -- menu show (its "NoNativeHide" switch, the hidden parts put back), runs open, and hides Roblox's menu again
-        -- once that has closed. Invite friends opens Roblox's dark invite popup through it, View the avatar inspect.
+        -- once that has closed. View opens the avatar inspect through it. Invite friends keeps the menu's own invite page
+        -- (the user: that is the one wanted), and its row goes back to its darker shade after a tap (a tap on a phone
+        -- is a "mouse enter" with no "leave", so it stayed lighter until something else was pressed).
         do
             local patched = {}
             local function swap(find, replace, plain, what)
@@ -555,9 +557,8 @@ local scriptToRun = diagnosticsHeader .. [=[
                 end
             end
             swap('Connect(Row.MouseButton1Click, function() if OpenInviteFriends then OpenInviteFriends() end end)',
-                'Connect(Row.MouseButton1Click, function() if type(BPShowNativeWindow) == "function" then '
-                .. 'BPShowNativeWindow(function() SocialService:PromptGameInvite(LocalPlayer) end, "invite") return end '
-                .. 'if OpenInviteFriends then OpenInviteFriends() end end)', true, "Invite friends")
+                'Connect(Row.MouseButton1Click, function() Row.ImageTransparency = 0.85 '
+                .. 'if OpenInviteFriends then OpenInviteFriends() end end)', true, "Invite friends (no stuck lighter shade)")
             swap('GuiService:%s*InspectPlayerFromUserId%(%s*TargetUserId%s*%)',
                 'if type(BPShowNativeWindow) == "function" then BPShowNativeWindow(function() '
                 .. 'GuiService:InspectPlayerFromUserId(TargetUserId) end, "view") else '
