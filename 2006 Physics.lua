@@ -236,9 +236,20 @@ local function startClimbingFWM(o)
         local x, y, z = math.abs(s.X), math.abs(s.Y), math.abs(s.Z)
         return not ((x + y + z) / 3 > CLIMB_MAX_PART or y >= CLIMB_MAX_PART)
     end
+    -- (Addtion-Scripts) only solid parts are something to climb or a wall: not terrain (it counted as a small part, so
+    -- walking or jumping into a terrain slope or bump started a climb and floated you up, the user), not parts you walk
+    -- through (decoration with CanCollide off), not wedges (you walk up those)
+    local function solid(part)
+        return part.CanCollide and not part:IsA("Terrain") and not part:IsA("WedgePart") and not part:IsA("CornerWedgePart")
+    end
     local function partsAt(up)
         local ok, parts = pcall(function() return workspace:GetPartBoundsInBox(boxCFrame(up), BOX, overlap) end)
-        return ok and parts or {}
+        if not ok or not parts then return {} end
+        local kept = {}
+        for _, part in ipairs(parts) do
+            if solid(part) then table.insert(kept, part) end
+        end
+        return kept
     end
     local function smallIn(parts)
         for _, part in ipairs(parts) do
@@ -1606,14 +1617,8 @@ local function setupCharacterPhysics(character)
             glideVelocity.Parent = nil
         end
 
-        if timePeriod < 11.5 then
-            if character:FindFirstChild("Left Arm") then
-                character["Left Arm"].CanCollide = true
-            end
-            if character:FindFirstChild("Right Arm") then
-                character["Right Arm"].CanCollide = true
-            end
-        end
+        -- (Addtion-Scripts) FWM made the arms solid before era 11.5. Off: swinging as you walk or jump, they landed on
+        -- small bricks and terrain and held the body up, so you floated above them (the user's video)
 
         if isR15 then
             -- (Addtion-Scripts) an R15 body stands on its own hip height
