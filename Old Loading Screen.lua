@@ -1206,7 +1206,10 @@ local function build2008(screenGui, style)
 		local character = player and player.Character
 		pcall(function()
 			for _, obj in ipairs(workspace:GetDescendants()) do
-				if obj:IsA("BasePart") and not (character and obj:IsDescendantOf(character)) then
+				-- (not the bevel parts' own pieces, the bevel mesh, its caps and texture overlay: they follow their part, and
+				-- hiding them here as well left bevelled parts gone for good once the screen went)
+				local bevelPiece = obj:GetAttribute("IsBevelOverlay") or string.sub(obj.Name, 1, 7) == "__Bevel"
+				if obj:IsA("BasePart") and not bevelPiece and not (character and obj:IsDescendantOf(character)) then
 					table.insert(saved.parts, { obj, obj.Transparency })
 					obj.Transparency = 1
 				end
@@ -1229,6 +1232,11 @@ local function build2008(screenGui, style)
 		saved = nil
 		if not s then return end
 		for _, entry in ipairs(s.parts) do showPart(entry) end
+		-- (bevel parts: every bevelled part's look made right again, whatever changed while the world was hidden)
+		task.defer(function()
+			local resync = genv.BPBevelResync
+			if type(resync) == "function" then pcall(resync) end
+		end)
 		pcall(function()
 			if camera.CameraType == Enum.CameraType.Scriptable then
 				local back = s.cameraType
