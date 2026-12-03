@@ -1445,10 +1445,56 @@ task.spawn(function()
 			return false
 		end
 
+		-- (Addtion-Scripts) THE WHOLE OLD HEAD on everyone, as the 2008 players and the 2006 avatar have it (the user). With
+		-- "classic face" on (the presets that use the old avatar have it), and on R15 / dynamic heads (MeshParts, which a
+		-- SpecialMesh doesn't change), the head was left as it was: there it now goes through Classic Face, as for the 2008
+		-- players (ClassicFace.SetHead with the old avatar's head mesh: it covers every head but headless ones).
+		local oldHeadSet = false
+		local function oldHeadThroughClassicFace()
+			if oldHeadSet then return end
+			oldHeadSet = true
+			task.spawn(function()
+				local waited = 0
+				while retroState.active and not retroState.headModel and waited < 15 do waited = waited + task.wait(0.25) end
+				if not retroState.active then return end
+				local spec = { name = "the old avatar's head", scale = Vector3.new(1.25, 1.25, 1.25) }
+				local found = retroState.headModel and (retroState.headModel:IsA("SpecialMesh") and retroState.headModel
+					or retroState.headModel:FindFirstChildWhichIsA("SpecialMesh", true)
+					or retroState.headModel:FindFirstChildWhichIsA("MeshPart", true))
+				if found and found:IsA("SpecialMesh") and found.MeshId ~= "" then
+					spec.meshId, spec.textureId = found.MeshId, found.TextureId
+				elseif found and found:IsA("MeshPart") and found.MeshId ~= "" then
+					spec.meshId, spec.textureId = found.MeshId, found.TextureID
+				end
+				local genv = (getgenv and getgenv()) or _G
+				genv.BPClassicFaceHead = spec
+				local api = actions.loadClassicFace and actions.loadClassicFace() or nil
+				if not retroState.active then return end
+				if not api then warn("[Old Avatar] Classic Face couldn't be started: R15 / dynamic heads keep their shape") return end
+				if type(api.IsRunning) == "function" and not api.IsRunning() then pcall(api.Start) end
+				if type(api.SetHead) == "function" then pcall(api.SetHead, spec) end
+				print("[Old Avatar] the whole old head on everyone (" .. (spec.meshId and "the old head mesh" or "the plain classic head") .. ")")
+			end)
+		end
+		retroState.releaseHead = function()
+			if not oldHeadSet then return end
+			oldHeadSet = false
+			local genv = (getgenv and getgenv()) or _G
+			genv.BPClassicFaceHead = nil
+			local api = genv.ClassicFace
+			if type(api) == "table" then
+				if type(api.SetHead) == "function" then pcall(api.SetHead, nil) end
+				if not state.isClassicFaceEnabled and type(api.Stop) == "function" then pcall(api.Stop) end
+			end
+		end
+
 		local function enforceClassicFaceAndHead(character)
-			if state.isClassicFaceEnabled then return end
 			local head = character:FindFirstChild("Head")
 			if not head then return end
+			if state.isClassicFaceEnabled or head:IsA("MeshPart") then
+				oldHeadThroughClassicFace()
+				return
+			end
 
 			for _, child in ipairs(head:GetChildren()) do
 				if child:IsA("FaceControls") or child:IsA("SurfaceAppearance") or child:IsA("WrapTarget") then
@@ -1841,6 +1887,12 @@ task.spawn(function()
 
 				local bObjs = safeGetObjects(BODY_ASSET_ID)
 				if bObjs then retroState.bodyModel = bObjs[1] end
+				-- (players done before the head mesh had loaded got the plain head: done again with it)
+				if retroState.active and retroState.headModel then
+					for _, plr in ipairs(Players:GetPlayers()) do
+						if plr.Character then pcall(enforceClassicFaceAndHead, plr.Character) end
+					end
+				end
 			end)
 
 			local othersRender = RunService.RenderStepped:Connect(function()
@@ -1908,6 +1960,7 @@ task.spawn(function()
 			-- the joints let go (R15 ones straight again, R6 ones back to 0) before the game's Animate is back
 			for _, limbs in ipairs(retroState.limbs) do ClassicLimbs.release(limbs) end
 			table.clear(retroState.limbs)
+			if retroState.releaseHead then pcall(retroState.releaseHead) end
 
 			for _, plr in ipairs(Players:GetPlayers()) do
 				local char = plr.Character
