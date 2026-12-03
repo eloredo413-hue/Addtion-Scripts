@@ -80,24 +80,36 @@ local CONSTANTS = {
 	DEFAULT_ELASTICITY = 0.5, -- (the old Elasticity property's default)
 	IMPACT_DELTA_THRESHOLD = 16,
 	IMPACT_COOLDOWN = 0.12,
-	TOUCH_WINDOW = 0.15,
-	ANGULAR_DAMPING = 0.005,
+	IMPACT_MEMORY = 0.2, -- (how long a part's last hit counts for the glue next to it)
 	HINGE_STRESS_THRESHOLD = 22,
-	STEP_HZ = 60,
-	MAX_SUBSTEPS = 3,
+	SLEEP_SPEED = 0.5, -- (a part slower than this, and slower than this last time too, is resting: skipped)
+	-- No frame drops: a fixed amount of work per frame, whatever the size of the map
+	PARTS_PER_FRAME = 250, -- loose parts looked at each frame (the rest next frame, in turn)
+	CONTACT_QUERIES_PER_FRAME = 6, -- touch checks (GetPartsInPart) each frame
+	JOINTS_PER_FRAME = 120, -- glues / hinges / body movers looked at each frame
+	NEW_PER_FRAME = 400, -- new instances taken in each frame (a big model loading in is spread out)
+	SCAN_PER_FRAME = 3000, -- instances gone through each frame when the whole map is scanned
 }
 
 local connections = {}
 local playerConns = {}
 local charConns = {}
-local characterParts = {}
+local characterParts = {}     -- [BasePart] = true (in a character)
+local notCharacter = setmetatable({}, { __mode = "k" }) -- [BasePart] = true (checked: not in a character)
 local anchoredConns = {}
-local trackedParts = {}       -- [BasePart] = { lastVel, lastTouch, cooldownUntil, touchConn, isSphere }
-local trackedGlues = {}       -- [Glue] = true
-local assemblyLastVel = {}    -- [AssemblyRootPart] = Vector3
-local trackedHinges = {}      -- [joint] = { p0, p1 }
-local trackedBodyMovers = {}  -- [BodyMover] = { part, biasAngle, axisSign }
+
+-- The loose parts, in a list gone through a slice each frame
+local partList, partIndex = {}, {}  -- array / [BasePart] = position in it
+local trackedParts = {}       -- [BasePart] = { lastVel, lastAt, cooldownUntil, impact, impactAt, isSphere }
+local partCursor = 1
+
+-- Joints (glue, hinges, body movers), also a slice each frame
+local jointList, jointIndex = {}, {}
+local jointInfo = {}          -- [joint] = { kind = "glue" | "hinge" | "mover", ... }
+local jointCursor = 1
+
 local originalProps = {}      -- [BasePart] = PhysicalProperties | false
+local pending, pendingSet = {}, {} -- new instances waiting to be taken in
 
 local overlapParams = OverlapParams.new()
 overlapParams.FilterType = Enum.RaycastFilterType.Exclude
@@ -110,26 +122,42 @@ local function rebuildOverlapFilter()
 	overlapParams.FilterDescendantsInstances = filter
 end
 
+local function listAdd(list, index, item)
+	if index[item] then return end
+	table.insert(list, item)
+	index[item] = #list
+end
+local function listRemove(list, index, item)
+	local i = index[item]
+	if not i then return end
+	local last = list[#list]
+	list[i] = last
+	index[last] = i
+	list[#list] = nil
+	index[item] = nil
+end
+
 local function stopTrackingPhysics(part)
-	local state = trackedParts[part]
-	if state then
-		if state.touchConn then state.touchConn:Disconnect() end
-		trackedParts[part] = nil
-	end
-	assemblyLastVel[part] = nil
+	trackedParts[part] = nil
+	listRemove(partList, partIndex, part)
+end
+
+local function untrackJoint(joint)
+	jointInfo[joint] = nil
+	listRemove(jointList, jointIndex, joint)
 end
 
 local function fullUntrackInstance(inst)
 	stopTrackingPhysics(inst)
+	untrackJoint(inst)
 	if anchoredConns[inst] then
 		anchoredConns[inst]:Disconnect()
 		anchoredConns[inst] = nil
 	end
-	trackedGlues[inst] = nil
-	trackedHinges[inst] = nil
-	trackedBodyMovers[inst] = nil
 	originalProps[inst] = nil
 	characterParts[inst] = nil
+	notCharacter[inst] = nil
+	pendingSet[inst] = nil
 end
 
 local function cleanupCharacter(char)
@@ -194,8 +222,10 @@ for _, plr in ipairs(Players:GetPlayers()) do hookPlayer(plr) end
 table.insert(connections, Players.PlayerAdded:Connect(hookPlayer))
 table.insert(connections, Players.PlayerRemoving:Connect(unhookPlayer))
 
+-- (the answer is kept both ways: the ancestor walk ran on every part on every step before)
 local function isCharacterPart(part)
 	if characterParts[part] then return true end
+	if notCharacter[part] then return false end
 	local model = part:FindFirstAncestorOfClass("Model")
 	while model do
 		if model:FindFirstChildOfClass("Humanoid") then
@@ -204,10 +234,14 @@ local function isCharacterPart(part)
 		end
 		model = model:FindFirstAncestorOfClass("Model")
 	end
+	notCharacter[part] = true
 	return false
 end
 
+local contactBudget = 0
 local function hasNonCharacterTouch(part)
+	if contactBudget <= 0 then return nil end -- (none left this frame: try again next time)
+	contactBudget -= 1
 	local ok, hits = pcall(function() return Workspace:GetPartsInPart(part, overlapParams) end)
 	if ok and hits then
 		for _, hit in ipairs(hits) do
@@ -220,11 +254,10 @@ end
 local function applyEraProperties(part)
 	local era = currentEra()
 	if not (era and era.UniformDensity) then return end
+	if originalProps[part] ~= nil then return end
 	pcall(function()
-		if originalProps[part] == nil then
-			originalProps[part] = part.CustomPhysicalProperties or false
-		end
-		local orig = originalProps[part]
+		local orig = part.CustomPhysicalProperties or false
+		originalProps[part] = orig
 		local friction = (orig and orig.Friction) or CONSTANTS.DEFAULT_FRICTION
 		local elasticity = (orig and orig.Elasticity) or CONSTANTS.DEFAULT_ELASTICITY
 		part.CustomPhysicalProperties = PhysicalProperties.new(CONSTANTS.LEGACY_DENSITY, friction, elasticity, 1, 1)
@@ -240,229 +273,246 @@ local function restoreAllPartProperties()
 	table.clear(originalProps)
 end
 
+local function trackLoosePart(inst)
+	-- (only loose parts get the old weight: an anchored one never moves, so it was a write for nothing)
+	applyEraProperties(inst)
+	if trackedParts[inst] then return end
+	trackedParts[inst] = {
+		lastVel = inst.AssemblyLinearVelocity,
+		lastAt = os.clock(),
+		cooldownUntil = 0,
+		impact = 0,
+		impactAt = -math.huge,
+		isSphere = inst:IsA("Part") and (inst.Shape == Enum.PartType.Ball or inst.Shape == Enum.PartType.Cylinder),
+	}
+	listAdd(partList, partIndex, inst)
+end
+
+local function trackJoint(joint, info)
+	jointInfo[joint] = info
+	listAdd(jointList, jointIndex, joint)
+end
+
 local function trackInstance(inst)
 	if not currentEra() then return end
-	if inst:IsA("BasePart") and not inst:IsA("Terrain") then
-		if isCharacterPart(inst) then return end
-		applyEraProperties(inst)
-
+	if inst:IsA("BasePart") then
+		if inst:IsA("Terrain") or isCharacterPart(inst) then return end
 		if not anchoredConns[inst] then
 			anchoredConns[inst] = inst:GetPropertyChangedSignal("Anchored"):Connect(function()
 				if inst.Anchored then
 					stopTrackingPhysics(inst)
-				else
-					trackInstance(inst)
+				elseif currentEra() then
+					trackLoosePart(inst)
 				end
 			end)
 		end
-
-		if not inst.Anchored and not trackedParts[inst] then
-			local state = {
-				lastVel = inst.AssemblyLinearVelocity,
-				lastTouch = 0,
-				cooldownUntil = 0,
-				touchConn = nil,
-				isSphere = inst:IsA("Part") and (inst.Shape == Enum.PartType.Ball or inst.Shape == Enum.PartType.Cylinder),
-			}
-			state.touchConn = inst.Touched:Connect(function(hit)
-				if hit and not isCharacterPart(hit) then state.lastTouch = os.clock() end
-			end)
-			trackedParts[inst] = state
-		end
+		if not inst.Anchored then trackLoosePart(inst) end
 	elseif inst:IsA("Glue") then
-		trackedGlues[inst] = true
+		trackJoint(inst, { kind = "glue" })
 	elseif inst:IsA("Rotate") or inst:IsA("RotateV") or inst:IsA("RotateP") or inst.ClassName == "Motor" then
 		if inst.Part0 and inst.Part1 and not isCharacterPart(inst.Part0) and not isCharacterPart(inst.Part1) then
-			trackedHinges[inst] = { p0 = inst.Part0, p1 = inst.Part1 }
+			trackJoint(inst, { kind = "hinge", p0 = inst.Part0, p1 = inst.Part1 })
 		end
 	elseif inst:IsA("HingeConstraint") then
 		local a0, a1 = inst.Attachment0, inst.Attachment1
 		local p0 = a0 and a0.Parent
 		local p1 = a1 and a1.Parent
 		if p0 and p1 and p0:IsA("BasePart") and p1:IsA("BasePart") and not isCharacterPart(p0) and not isCharacterPart(p1) then
-			trackedHinges[inst] = { p0 = p0, p1 = p1 }
+			trackJoint(inst, { kind = "hinge", p0 = p0, p1 = p1 })
 		end
 	elseif inst:IsA("BodyPosition") or inst:IsA("BodyVelocity") or inst:IsA("BodyGyro") then
 		local parentPart = inst.Parent
 		if parentPart and parentPart:IsA("BasePart") and not isCharacterPart(parentPart) then
-			trackedBodyMovers[inst] = {
+			trackJoint(inst, {
+				kind = "mover",
 				part = parentPart,
 				biasAngle = math.rad(3 + math.random() * 4),
 				axisSign = (math.random() < 0.5) and 1 or -1,
-			}
+			})
 		end
 	end
 end
 
 local function clearTracking()
-	for part in pairs(trackedParts) do stopTrackingPhysics(part) end
 	for part, conn in pairs(anchoredConns) do
 		conn:Disconnect()
 		anchoredConns[part] = nil
 	end
-	table.clear(trackedGlues)
-	table.clear(assemblyLastVel)
-	table.clear(trackedHinges)
-	table.clear(trackedBodyMovers)
+	table.clear(trackedParts)
+	table.clear(partList)
+	table.clear(partIndex)
+	table.clear(jointInfo)
+	table.clear(jointList)
+	table.clear(jointIndex)
+	table.clear(pending)
+	table.clear(pendingSet)
+	partCursor, jointCursor = 1, 1
 end
 
+local scanToken = 0
 local function rescanWorkspace()
+	scanToken += 1
+	local token = scanToken
 	clearTracking()
 	if not currentEra() then return end
 	local all = Workspace:GetDescendants()
 	for i, desc in ipairs(all) do
-		trackInstance(desc)
-		if i % 4000 == 0 then task.wait() end -- (a big map is gone through over a few frames)
+		if token ~= scanToken then return end -- (a newer scan started: this one stops)
+		if desc.Parent then trackInstance(desc) end
+		if i % CONSTANTS.SCAN_PER_FRAME == 0 then task.wait() end
 	end
 end
 
-local function stepSimulation(stepDt)
-	local era = currentEra()
-	if not era then return end
-	local now = os.clock()
-	local gravityDelta = Vector3.new(0, -Workspace.Gravity * stepDt, 0)
+local function queueInstance(inst)
+	if pendingSet[inst] or not currentEra() then return end
+	pendingSet[inst] = true
+	table.insert(pending, inst)
+end
 
-	-- 1. Bounce off what a part hits, wheels / balls rattling (early PGS) and a little spin damping
-	for part, state in pairs(trackedParts) do
-		if not part.Parent or part.Anchored or isCharacterPart(part) then
-			stopTrackingPhysics(part)
-			continue
-		end
-
-		local vel = part.AssemblyLinearVelocity
-		local rot = part.AssemblyAngularVelocity
-		local nonGravityDelta = vel - (state.lastVel + gravityDelta)
-		local impactMag = nonGravityDelta.Magnitude
-
-		if era.ReboundScale > 0 and now >= state.cooldownUntil
-			and impactMag >= CONSTANTS.IMPACT_DELTA_THRESHOLD and state.lastVel.Magnitude > 5 then
-			local inContact = (now - state.lastTouch) <= CONSTANTS.TOUCH_WINDOW
-			if not inContact and hasNonCharacterTouch(part) then
-				state.lastTouch = now
-				inContact = true
-			end
-			if inContact then
-				local elasticity = CONSTANTS.DEFAULT_ELASTICITY
-				pcall(function()
-					if part.CustomPhysicalProperties then elasticity = part.CustomPhysicalProperties.Elasticity end
-				end)
-				local newVel = vel + nonGravityDelta * (era.ReboundScale * (0.5 + elasticity))
-				local maxAllowed = math.max(state.lastVel.Magnitude * (0.6 + elasticity * 0.4), vel.Magnitude)
-				if newVel.Magnitude > maxAllowed and newVel.Magnitude > 0.01 then
-					newVel = newVel.Unit * maxAllowed
-				end
-				part.AssemblyLinearVelocity = newVel
-				state.cooldownUntil = now + CONSTANTS.IMPACT_COOLDOWN
-				vel = newVel
-			end
-		end
-
-		if era.SphereJitter and state.isSphere and vel.Magnitude > 1.5 and rot.Magnitude > 1 then
-			local inContact = (now - state.lastTouch) <= CONSTANTS.TOUCH_WINDOW
-			if inContact and math.random() < 0.25 then
-				local jitter = Vector3.new((math.random() - 0.5) * 1.6, math.random() * 1.8, (math.random() - 0.5) * 1.6)
-				vel = vel + jitter
-				part.AssemblyLinearVelocity = vel
-			end
-		end
-		state.lastVel = vel
-
-		if rot.Magnitude > 0.05 then
-			part.AssemblyAngularVelocity = rot * math.max(0, 1 - CONSTANTS.ANGULAR_DAMPING * stepDt * 10)
+local function takeInPending()
+	local n = math.min(#pending, CONSTANTS.NEW_PER_FRAME)
+	if n == 0 then return end
+	for i = 1, n do
+		local inst = pending[i]
+		if pendingSet[inst] then
+			pendingSet[inst] = nil
+			if inst.Parent then trackInstance(inst) end
 		end
 	end
+	table.move(pending, n + 1, #pending + n, 1)
+end
 
-	-- 2. Glue that breaks on a hard enough knock (the spring solver eras)
-	if era.BreakableGlue then
-		local impactCache = {}
-		local function getAssemblyImpact(part)
-			local root = part.AssemblyRootPart or part
-			if impactCache[root] ~= nil then return impactCache[root] end
-			local curVel = root.AssemblyLinearVelocity
-			local prevVel = assemblyLastVel[root]
-			assemblyLastVel[root] = curVel
-			local impact = 0
-			if prevVel and not root.Anchored then
-				impact = (curVel - (prevVel + gravityDelta)).Magnitude
-			end
-			impactCache[root] = impact
-			return impact
-		end
+local function stepParts(era, now, gravity)
+	local count = #partList
+	if count == 0 then return end
+	local budget = math.min(count, CONSTANTS.PARTS_PER_FRAME)
+	for _ = 1, budget do
+		if #partList == 0 then break end
+		if partCursor > #partList then partCursor = 1 end
+		local part = partList[partCursor]
+		local state = trackedParts[part]
+		if not state or not part.Parent or part.Anchored then
+			stopTrackingPhysics(part) -- (the last one moves into this spot: the cursor stays)
+		else
+			partCursor += 1
+			local vel = part.AssemblyLinearVelocity
+			local speed = vel.Magnitude
+			local lastVel = state.lastVel
+			local elapsed = math.min(now - state.lastAt, 0.25)
+			state.lastAt = now
 
-		for glue in pairs(trackedGlues) do
-			if not glue.Parent then
-				trackedGlues[glue] = nil
-				continue
-			end
-			local p0, p1 = glue.Part0, glue.Part1
-			if p0 and p1 and p0.Parent and p1.Parent then
-				local s0, s1 = trackedParts[p0], trackedParts[p1]
-				local touchedRecently = (s0 and (now - s0.lastTouch) <= CONSTANTS.TOUCH_WINDOW)
-					or (s1 and (now - s1.lastTouch) <= CONSTANTS.TOUCH_WINDOW)
-				local impact = math.max(getAssemblyImpact(p0), getAssemblyImpact(p1))
-				if touchedRecently and impact >= era.GlueThreshold then
-					trackedGlues[glue] = nil
-					pcall(function() glue:Destroy() end)
+			if speed < CONSTANTS.SLEEP_SPEED and lastVel.Magnitude < CONSTANTS.SLEEP_SPEED then
+				state.lastVel = vel -- (resting: nothing to do)
+			else
+				-- 1. Bounce off what a part hits
+				local nonGravityDelta = vel - (lastVel + Vector3.new(0, -gravity * elapsed, 0))
+				local impactMag = nonGravityDelta.Magnitude
+				if impactMag >= CONSTANTS.IMPACT_DELTA_THRESHOLD and lastVel.Magnitude > 5 and now >= state.cooldownUntil then
+					local touching = (era.ReboundScale > 0 or era.BreakableGlue) and hasNonCharacterTouch(part)
+					if touching then
+						state.impact, state.impactAt = impactMag, now
+						if era.ReboundScale > 0 then
+							local elasticity = CONSTANTS.DEFAULT_ELASTICITY
+							local props = part.CustomPhysicalProperties
+							if props then elasticity = props.Elasticity end
+							local newVel = vel + nonGravityDelta * (era.ReboundScale * (0.5 + elasticity))
+							local maxAllowed = math.max(lastVel.Magnitude * (0.6 + elasticity * 0.4), speed)
+							if newVel.Magnitude > maxAllowed and newVel.Magnitude > 0.01 then
+								newVel = newVel.Unit * maxAllowed
+							end
+							part.AssemblyLinearVelocity = newVel
+							vel = newVel
+						end
+						state.cooldownUntil = now + CONSTANTS.IMPACT_COOLDOWN
+					end
 				end
-			end
-		end
-		for root in pairs(assemblyLastVel) do
-			if not root.Parent then assemblyLastVel[root] = nil end
-		end
-	end
 
-	-- 3. Hinges / motors shaking under stress (the spring solver eras)
-	if era.HingeChaos > 0 then
-		for joint, info in pairs(trackedHinges) do
-			if not joint.Parent or not info.p0.Parent or not info.p1.Parent then
-				trackedHinges[joint] = nil
-				continue
-			end
-			local p0, p1 = info.p0, info.p1
-			local relSpeed = (p0.AssemblyLinearVelocity - p1.AssemblyLinearVelocity).Magnitude
-			local angSpeed = (p0.AssemblyAngularVelocity - p1.AssemblyAngularVelocity).Magnitude
-			if (relSpeed > CONSTANTS.HINGE_STRESS_THRESHOLD or angSpeed > 25) and math.random() < (0.18 * era.HingeChaos) then
-				local target = (not p1.Anchored) and p1 or ((not p0.Anchored) and p0 or nil)
-				if target then
-					local k = era.HingeChaos
-					target.AssemblyLinearVelocity = target.AssemblyLinearVelocity + Vector3.new(
-						(math.random() - 0.5) * 35 * k, math.random() * 20 * k, (math.random() - 0.5) * 35 * k)
-					target.AssemblyAngularVelocity = target.AssemblyAngularVelocity + Vector3.new(
-						(math.random() - 0.5) * 14 * k, (math.random() - 0.5) * 14 * k, (math.random() - 0.5) * 14 * k)
+				-- wheels / balls rattling while they roll along the ground (early PGS)
+				if era.SphereJitter and state.isSphere and speed > 1.5 and math.abs(vel.Y) < 1
+					and math.random() < 0.25 then
+					local rot = part.AssemblyAngularVelocity
+					if rot.Magnitude > 1 then
+						vel = vel + Vector3.new((math.random() - 0.5) * 1.6, math.random() * 1.8, (math.random() - 0.5) * 1.6)
+						part.AssemblyLinearVelocity = vel
+					end
 				end
+				state.lastVel = vel
 			end
 		end
 	end
+end
 
-	-- 4. The old body movers drifting a little off their target (early PGS)
-	if era.BodyMoverDrift then
-		for mover, info in pairs(trackedBodyMovers) do
-			local part = info.part
-			if not mover.Parent or not part.Parent then
-				trackedBodyMovers[mover] = nil
-				continue
-			end
-			if part.Anchored or isCharacterPart(part) then continue end
-
-			local biasAxis = part.CFrame.RightVector * 0.8 + part.CFrame.UpVector * 0.2
-			biasAxis = (biasAxis.Magnitude > 0.1) and biasAxis.Unit or Vector3.new(1, 0, 0)
-
-			if mover:IsA("BodyPosition") then
-				local dist = (mover.Position - part.Position).Magnitude
-				if dist > 1.5 then
-					part.AssemblyLinearVelocity = part.AssemblyLinearVelocity
-						+ biasAxis * math.min(dist * 0.3, 6) * info.axisSign * stepDt
+local function stepJoints(era, now, dt)
+	local count = #jointList
+	if count == 0 then return end
+	local budget = math.min(count, CONSTANTS.JOINTS_PER_FRAME)
+	for _ = 1, budget do
+		if #jointList == 0 then break end
+		if jointCursor > #jointList then jointCursor = 1 end
+		local joint = jointList[jointCursor]
+		local info = jointInfo[joint]
+		if not info or not joint.Parent then
+			untrackJoint(joint)
+		else
+			jointCursor += 1
+			if info.kind == "glue" then
+				-- 2. Glue that breaks on a hard enough knock (the spring solver eras)
+				if era.BreakableGlue then
+					local p0, p1 = joint.Part0, joint.Part1
+					local s0, s1 = p0 and trackedParts[p0], p1 and trackedParts[p1]
+					local impact = 0
+					if s0 and now - s0.impactAt <= CONSTANTS.IMPACT_MEMORY then impact = s0.impact end
+					if s1 and now - s1.impactAt <= CONSTANTS.IMPACT_MEMORY then impact = math.max(impact, s1.impact) end
+					if impact >= era.GlueThreshold then
+						untrackJoint(joint)
+						pcall(function() joint:Destroy() end)
+					end
 				end
-			elseif mover:IsA("BodyVelocity") then
-				local targetVel = mover.Velocity
-				if targetVel.Magnitude > 2 then
-					local wrongVel = rotateAroundAxis(targetVel, biasAxis, info.biasAngle * info.axisSign)
-					part.AssemblyLinearVelocity = part.AssemblyLinearVelocity:Lerp(wrongVel, 0.1)
+			elseif info.kind == "hinge" then
+				-- 3. Hinges / motors shaking under stress (the spring solver eras)
+				local p0, p1 = info.p0, info.p1
+				if not p0.Parent or not p1.Parent then
+					untrackJoint(joint)
+				elseif era.HingeChaos > 0 then
+					local relSpeed = (p0.AssemblyLinearVelocity - p1.AssemblyLinearVelocity).Magnitude
+					local angSpeed = (p0.AssemblyAngularVelocity - p1.AssemblyAngularVelocity).Magnitude
+					if (relSpeed > CONSTANTS.HINGE_STRESS_THRESHOLD or angSpeed > 25) and math.random() < (0.18 * era.HingeChaos) then
+						local target = (not p1.Anchored) and p1 or ((not p0.Anchored) and p0 or nil)
+						if target then
+							local k = era.HingeChaos
+							target.AssemblyLinearVelocity = target.AssemblyLinearVelocity + Vector3.new(
+								(math.random() - 0.5) * 35 * k, math.random() * 20 * k, (math.random() - 0.5) * 35 * k)
+							target.AssemblyAngularVelocity = target.AssemblyAngularVelocity + Vector3.new(
+								(math.random() - 0.5) * 14 * k, (math.random() - 0.5) * 14 * k, (math.random() - 0.5) * 14 * k)
+						end
+					end
 				end
-			elseif mover:IsA("BodyGyro") then
-				local perp = part.CFrame.LookVector:Cross(biasAxis)
-				if perp.Magnitude > 0.05 then
-					part.AssemblyAngularVelocity = part.AssemblyAngularVelocity + perp.Unit * 1.5 * info.axisSign * stepDt
+			elseif info.kind == "mover" then
+				-- 4. The old body movers drifting a little off their target (early PGS)
+				local part = info.part
+				if not part.Parent then
+					untrackJoint(joint)
+				elseif era.BodyMoverDrift and not part.Anchored then
+					local biasAxis = part.CFrame.RightVector * 0.8 + part.CFrame.UpVector * 0.2
+					biasAxis = (biasAxis.Magnitude > 0.1) and biasAxis.Unit or Vector3.new(1, 0, 0)
+					if joint:IsA("BodyPosition") then
+						local dist = (joint.Position - part.Position).Magnitude
+						if dist > 1.5 then
+							part.AssemblyLinearVelocity = part.AssemblyLinearVelocity
+								+ biasAxis * math.min(dist * 0.3, 6) * info.axisSign * dt
+						end
+					elseif joint:IsA("BodyVelocity") then
+						local targetVel = joint.Velocity
+						if targetVel.Magnitude > 2 then
+							local wrongVel = rotateAroundAxis(targetVel, biasAxis, info.biasAngle * info.axisSign)
+							part.AssemblyLinearVelocity = part.AssemblyLinearVelocity:Lerp(wrongVel, 0.1)
+						end
+					elseif joint:IsA("BodyGyro") then
+						local perp = part.CFrame.LookVector:Cross(biasAxis)
+						if perp.Magnitude > 0.05 then
+							part.AssemblyAngularVelocity = part.AssemblyAngularVelocity + perp.Unit * 1.5 * info.axisSign * dt
+						end
+					end
 				end
 			end
 		end
@@ -478,22 +528,19 @@ env.BPPartPhysicsSetEra = function(id)
 	print("[Part Physics] " .. (currentEra() and currentEra().Name or "none (nothing changed)"))
 end
 
-table.insert(connections, Workspace.DescendantAdded:Connect(trackInstance))
+table.insert(connections, Workspace.DescendantAdded:Connect(queueInstance))
 table.insert(connections, Workspace.DescendantRemoving:Connect(fullUntrackInstance))
 
-local accumulator = 0
-table.insert(connections, RunService.Stepped:Connect(function(_, dt)
-	if not currentEra() then
-		accumulator = 0
-		return
-	end
-	local stepDt = 1 / CONSTANTS.STEP_HZ
-	accumulator = math.min(accumulator + dt, stepDt * CONSTANTS.MAX_SUBSTEPS)
-	local steps = 0
-	while accumulator >= stepDt and steps < CONSTANTS.MAX_SUBSTEPS do
-		stepSimulation(stepDt)
-		accumulator -= stepDt
-		steps += 1
+-- Once a frame (not up to 3 times): the slices above keep the work the same however big the map is
+table.insert(connections, RunService.Heartbeat:Connect(function(dt)
+	local era = currentEra()
+	if not era then return end
+	takeInPending()
+	contactBudget = CONSTANTS.CONTACT_QUERIES_PER_FRAME
+	local now = os.clock()
+	stepParts(era, now, Workspace.Gravity)
+	if era.BreakableGlue or era.HingeChaos > 0 or era.BodyMoverDrift then
+		stepJoints(era, now, dt)
 	end
 end))
 
@@ -506,6 +553,7 @@ env.__LegacyPartPhysicsCleanup = function()
 	table.clear(playerConns)
 	for char in pairs(charConns) do cleanupCharacter(char) end
 	table.clear(charConns)
+	scanToken += 1
 	clearTracking()
 	table.clear(characterParts)
 	restoreAllPartProperties()
