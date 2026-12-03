@@ -20,7 +20,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local COVER_NAME = "BPInvite2023Cover"
 local ESC_2023 = "Settings2016Gui" -- the 2023 old menu: it keeps its own page
-local ROW_NAMES = { InviteFriendsToJoin = true, InviteFriendsButton = true, ShareGameButton = true }
+local ROW_NAMES = { InviteFriendsToJoin = true, InviteFriendsButton = true, ShareGameButton = true, inviteFriendsButton = true }
 local MENU_EXTRAS = { "Legacy2019Backdrop", "Legacy2019MenuCloseGui" } -- drawn around the 2019 menu: hidden with it
 
 -- (the 2023 old menu's values)
@@ -62,8 +62,13 @@ local function corner(parent, scale, offset)
 	make("UICorner", { CornerRadius = UDim.new(scale or 0, offset or 0), Parent = parent })
 end
 
+-- (the older menus word it differently: "Invite friends to join", "Invite Friends to Play", "Invite Friends")
+local INVITE_WORDS = { ["invite friends"] = true, ["invite friends to play"] = true,
+	["invite friends to join"] = true, ["invite friends to play!"] = true }
 local function isInviteText(text)
-	return type(text) == "string" and string.find(string.lower(text), "invite friends to", 1, true) ~= nil
+	if type(text) ~= "string" then return false end
+	text = string.lower((string.gsub(text, "^%s*(.-)%s*$", "%1")))
+	return INVITE_WORDS[text] == true or string.find(text, "invite friends to", 1, true) ~= nil
 end
 
 -- ---------------------------------------------------------------- the menu it came from
@@ -401,9 +406,24 @@ local function clickableOf(obj)
 	return nil
 end
 
+local taken = 0
+local function insideInviteList(obj)
+	local up = obj.Parent
+	while up and up ~= game do
+		local n = string.lower(up.Name)
+		if not up:IsA("GuiButton") and (string.find(n, "sharegame", 1, true) or string.find(n, "invitefriends", 1, true)
+			or string.find(n, "invitepage", 1, true) or n == "bp2023invitepage") then
+			return true
+		end
+		up = up.Parent
+	end
+	return false
+end
 local function coverRow(row)
 	if not row or not row:IsA("GuiButton") or row:FindFirstChild(COVER_NAME) then return end
 	if inEsc2023(row) or (page and row:IsDescendantOf(page)) then return end
+	taken = taken + 1
+	say("found an invite button (" .. tostring(taken) .. "): " .. row:GetFullName())
 	local cover = Instance.new("TextButton")
 	cover.Name = COVER_NAME
 	cover.BackgroundTransparency = 1
@@ -429,7 +449,9 @@ local function check(obj)
 	if obj.Name == COVER_NAME then return end
 	if obj:IsA("GuiButton") and ROW_NAMES[obj.Name] then coverRow(obj) return end
 	if (obj:IsA("TextLabel") or obj:IsA("TextButton")) and isInviteText(obj.Text) then
-		coverRow(clickableOf(obj))
+		local row = clickableOf(obj)
+		-- (the header "Invite Friends" of an old invite page, inside it, is no button to take over)
+		if row and not insideInviteList(row) then coverRow(row) end
 	end
 end
 
