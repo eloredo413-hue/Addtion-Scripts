@@ -1152,6 +1152,43 @@ print("[Retro Master] Full script loaded successfully.")
 		end
 	end
 
+	-- The part physics (Part Physics.lua: how loose parts bounce, how glue and hinges hold), asked right after this
+	-- step on the same box: "Old part physics?" with an answer for each era and None.
+	local PART_PHYSICS_URL = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Part%20Physics.lua?v=" .. tostring(os.time())
+	local PART_QUESTION = "Old part physics?"
+	local PART_ERAS = {
+		{id = "2006", label = "2005-07"},
+		{id = "2008", label = "2008-15"},
+		{id = "2016", label = "2016-18"},
+		{id = "none", label = "None"},
+	}
+	local function savePartEra(id)
+		local cfg = {}
+		if readfile and isfile and isfile(CONFIG_FILE) then
+			pcall(function() cfg = HttpService:JSONDecode(readfile(CONFIG_FILE)) end)
+		end
+		if type(cfg) ~= "table" then cfg = {} end
+		cfg.partPhysicsEra = id
+		if writefile then
+			pcall(function() writefile(CONFIG_FILE, HttpService:JSONEncode(cfg)) end)
+		end
+	end
+	local function runPartPhysics(id)
+		local genv = (getgenv and getgenv()) or _G
+		genv.BPPartPhysicsEra = id
+		if type(genv.BPPartPhysicsSetEra) == "function" then
+			genv.BPPartPhysicsSetEra(id)
+			return
+		end
+		if id == "none" then return end
+		local ok, src = pcall(function() return game:HttpGet(PART_PHYSICS_URL) end)
+		if ok and type(src) == "string" and #src > 0 then
+			runScript(src, "part physics")
+		else
+			warn("[Physics/Camera] Part Physics.lua couldn't be downloaded")
+		end
+	end
+
 	local fontBold = Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
 
 	local function makeButton(text, pos, width, parent)
@@ -1393,6 +1430,43 @@ print("[Retro Master] Full script loaded successfully.")
 							end
 							myButtons = {}
 							frame.ClipsDescendants = oldClips
+
+							-- the part physics question, on the same box
+							titleLabel.Text = PART_QUESTION
+							local partButtons = {}
+							local picked = Instance.new("BindableEvent")
+							local PW, PGAP = 82, 6
+							for i, e in ipairs(PART_ERAS) do
+								local b = makeButton(e.label, UDim2.new(0, 8 + (i - 1) * (PW + PGAP), 0, 45), PW, frame)
+								table.insert(partButtons, b)
+								b.MouseButton1Click:Connect(function()
+									playClick()
+									picked:Fire(e.id)
+								end)
+							end
+							TweenService:Create(
+								frame,
+								TweenInfo.new(0.4, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+								{ Position = UDim2.new(0.5, -180, 0.5, -42) }
+							):Play()
+							local partEra = picked.Event:Wait()
+							picked:Destroy()
+							print("[Physics/Camera] Part physics: " .. partEra)
+							savePartEra(partEra)
+							if not (type(wizard) == "table" and type(wizard.later) == "function"
+								and wizard.later("part physics", function() runPartPhysics(partEra) end)) then
+								task.spawn(runPartPhysics, partEra)
+							end
+							local upTween2 = TweenService:Create(
+								frame,
+								TweenInfo.new(0.3, Enum.EasingStyle.Quart, Enum.EasingDirection.In),
+								{ Position = UDim2.new(0.5, -180, 0, -250) }
+							)
+							upTween2:Play()
+							upTween2.Completed:Wait()
+							for _, b in ipairs(partButtons) do
+								if b and b.Parent then b:Destroy() end
+							end
 
 							titleLabel.Text = "Do you want better emotes?"
 							yesBtn.Visible = true
