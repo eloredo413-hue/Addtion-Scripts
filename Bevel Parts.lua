@@ -126,35 +126,10 @@ local function getOrCreateOverlay(part)
 	return overlay
 end
 
--- (Addtion-Scripts) a face with a stud / inlet surface: the bevel mesh and the face caps draw no surfaces, so the face gets
--- the stud picture the stud textures script uses (the same ids). When that script puts its own texture on the face, this
--- one goes, so there are never two.
-local SURFACE_FACES = { TopSurface = Enum.NormalId.Top, BottomSurface = Enum.NormalId.Bottom, FrontSurface = Enum.NormalId.Front,
-	BackSurface = Enum.NormalId.Back, LeftSurface = Enum.NormalId.Left, RightSurface = Enum.NormalId.Right }
-local SURFACE_PICTURES = {
-	[Enum.SurfaceType.Studs] = { "16120867196", 1 },
-	[Enum.SurfaceType.Inlet] = { "75701694924031", 1 },
-	[Enum.SurfaceType.Universal] = { "18690677546", 2 },
-	[Enum.SurfaceType.Weld] = { "18690671328", 2 },
-	[Enum.SurfaceType.Glue] = { "18690673586", 2 },
-}
-local function addSurfaceStuds(part, overlay)
-	for prop, face in pairs(SURFACE_FACES) do
-		local ok, surface = pcall(function() return part[prop] end)
-		local pic = ok and SURFACE_PICTURES[surface]
-		local hasRetro = overlay:FindFirstChild("RetroTexture_" .. face.Name) or part:FindFirstChild("RetroTexture_" .. face.Name)
-		if pic and not hasRetro and not overlay:FindFirstChild("BevelStuds_" .. face.Name) then
-			local t = Instance.new("Texture")
-			t.Name = "BevelStuds_" .. face.Name
-			t.Face = face
-			t.Texture = "rbxthumb://type=Asset&id=" .. pic[1] .. "&w=420&h=420"
-			t.StudsPerTileU = pic[2]
-			t.StudsPerTileV = pic[2]
-			t.Transparency = part.Transparency
-			t.Parent = overlay
-		end
-	end
-end
+-- (Addtion-Scripts) stud textures: only the ones the stud textures option puts on a part (RetroTexture_<face>) are
+-- carried onto the bevelled part (moved to the overlay, so they show on the bevel mesh). The bevel adds no stud
+-- pictures of its own: with no stud texture chosen, a bevelled part has none (the user: it turned every stud
+-- texture on when none was picked). Its old ones ("BevelStuds_<face>") are removed where they are left.
 local function dropOwnStudsFor(overlay, retro)
 	local face = string.match(retro.Name, "^RetroTexture_(.+)$")
 	local own = face and overlay:FindFirstChild("BevelStuds_" .. face)
@@ -169,13 +144,14 @@ local function moveTexturesToOverlay(part)
 		end
 	end
 
-	local hasSurface = false
-	for prop in pairs(SURFACE_FACES) do
-		local ok, surface = pcall(function() return part[prop] end)
-		if ok and SURFACE_PICTURES[surface] then hasSurface = true break end
+	local overlay = part:FindFirstChild("__BevelTextureOverlay")
+	if overlay then
+		for _, own in ipairs(overlay:GetChildren()) do
+			if string.find(own.Name, "^BevelStuds_") then own:Destroy() end
+		end
 	end
-	if #toMove > 0 or hasSurface then
-		local overlay = getOrCreateOverlay(part)
+	if #toMove > 0 then
+		overlay = getOrCreateOverlay(part)
 		for _, item in ipairs(toMove) do
 			pcall(function()
 				item.Parent = overlay
@@ -184,7 +160,6 @@ local function moveTexturesToOverlay(part)
 		for _, item in ipairs(toMove) do
 			if string.find(item.Name, "^RetroTexture_") then dropOwnStudsFor(overlay, item) end
 		end
-		addSurfaceStuds(part, overlay)
 	end
 end
 
