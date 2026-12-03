@@ -728,6 +728,9 @@ local function fromSettings(title, files)
 		local v = type(terrain) == "table" and terrain.Terrain or nil
 		return v and { tostring(v) } or nil
 	end
+	if has("part physics") then
+		return pick({ ["2006"] = "2005-07", ["2008"] = "2008-15", ["2016"] = "2016-18", none = "None" }, config.partPhysicsEra)
+	end
 	if has("physics") and has("camera") then
 		local choice = config.physicsCameraChoice
 		if choice == "none" then return { "None" } end
@@ -1490,6 +1493,24 @@ local ALL_PLAYERS_UP_TO = 2019
 for _, preset in ipairs(PRESETS) do
 	local year = tonumber(string.match(preset.name, "(%d%d%d%d)%s*$")) or tonumber(string.match(preset.name, "(%d%d%d%d)"))
 	preset.config.isAllPlayersEnabled = (year ~= nil and year <= ALL_PLAYERS_UP_TO)
+end
+-- The part physics ("Old part physics?", asked right after the physics / camera step, Part Physics.lua): each preset
+-- gets its year's engine, so the GUI and the parts match. 2005 - 2007 the first spring solver, 2008 - 2015 the legacy
+-- spring solver (PGS was only a test switch in 2015), 2016 - 2018 early PGS, and nothing changed from 2019 on.
+local PART_PHYSICS_QUESTION = "Old part physics?"
+local function partPhysicsFor(year)
+	if not year then return "none", "None" end
+	if year <= 2007 then return "2006", "2005-07" end
+	if year <= 2015 then return "2008", "2008-15" end
+	if year <= 2018 then return "2016", "2016-18" end
+	return "none", "None"
+end
+for _, preset in ipairs(PRESETS) do
+	local year = tonumber(string.match(preset.name, "(%d%d%d%d)%s*$")) or tonumber(string.match(preset.name, "(%d%d%d%d)"))
+	local id, label = partPhysicsFor(year)
+	preset.config.partPhysicsEra = id
+	preset.answers = preset.answers or {}
+	table.insert(preset.answers, { q = PART_PHYSICS_QUESTION, a = label })
 end
 -- Remove Pro: on for 2006 up to 2013 (the 2013 preset, not "2013 - early 2014"), as the user asked; 2005 and early 2014
 -- on keep it off
