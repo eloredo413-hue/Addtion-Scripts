@@ -552,6 +552,47 @@ local function restorePart(part)
 	end)
 end
 
+-- (Addtion-Scripts) every bevelled part's look made right again: the 2008 loading screen hides the world by making every
+-- part see-through and then puts them back, and a bevelled part could come back with its bevel mesh gone or still
+-- see-through while the part itself stays hidden (LocalTransparencyModifier), so it was gone for good. Here the mesh
+-- follows its part's Transparency again, and a part whose bevel mesh is missing gets it made again (or, if that
+-- can't be done, the part itself shows). The loading screen calls this as it goes; it runs every few seconds as well.
+local function resyncPart(part)
+	if not part.Parent then return end
+	local visual = part:FindFirstChild("__BevelVisual")
+	if visual and visual:IsA("MeshPart") then
+		if visual.Transparency ~= part.Transparency then visual.Transparency = part.Transparency end
+		if visual.LocalTransparencyModifier ~= 0 then visual.LocalTransparencyModifier = 0 end
+		if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
+		part:SetAttribute("OriginalTransparency", part.Transparency)
+	elseif visual then
+		-- (SpecialMesh: the part itself is what shows; its caps follow it)
+		local t = (part.Transparency <= 0.05) and part.Transparency or 1
+		for i = 1, 3 do
+			local cap = part:FindFirstChild("__BevelFlatCap_" .. i)
+			if cap and cap.Transparency ~= t then cap.Transparency = t end
+		end
+	else
+		pcall(applyMeshVisual, part, true)
+		local made = part:FindFirstChild("__BevelVisual")
+		if made and made:IsA("MeshPart") then
+			made.Transparency = part.Transparency
+		elseif not made and part.LocalTransparencyModifier == 1 then
+			part.LocalTransparencyModifier = 0
+		end
+	end
+end
+Env.BPBevelResync = function()
+	if not alive then return end
+	for part in pairs(converted) do pcall(resyncPart, part) end
+end
+task.spawn(function()
+	while alive do
+		task.wait(3)
+		if alive then Env.BPBevelResync() end
+	end
+end)
+
 Env.__BevelPartsCleanup = function()
 	alive = false
 	for _, c in ipairs(globalConns) do pcall(function() c:Disconnect() end) end
@@ -565,6 +606,7 @@ Env.__BevelPartsCleanup = function()
 	for _, m in pairs(meshCache) do pcall(function() m:Destroy() end) end
 	table.clear(meshCache)
 	Env.__BevelPartsCleanup = nil
+	Env.BPBevelResync = nil
 	print("[SNZ Bevels] Off: every part is back as it was.")
 end
 
