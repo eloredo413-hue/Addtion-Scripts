@@ -2836,7 +2836,8 @@ local function rebuild3DBumpsForPart(part)
 	local ixMin, ixMax = 1, sx
 	local izMin, izMax = 1, sz
 	if count > 400 then
-		local windowR = math.min(rLimit, 36)
+		-- (Addtion-Scripts) the whole range, not at most 36: the studs on a 21 - 63 stud part stopped at 36 whatever the range
+		local windowR = rLimit
 		local midX = (sx + 1) * 0.5
 		local midZ = (sz + 1) * 0.5
 		ixMin = math.max(1, math.floor(relCam.X - windowR + midX))
@@ -2844,6 +2845,8 @@ local function rebuild3DBumpsForPart(part)
 		izMin = math.max(1, math.floor(relCam.Z - windowR + midZ))
 		izMax = math.min(sz, math.ceil(relCam.Z + windowR + midZ))
 		largePartGridCenter[part] = Vector2.new(math.floor(relCam.X * 0.25 + 0.5), math.floor(relCam.Z * 0.25 + 0.5))
+		-- (the whole part inside the range: nothing to move as you walk)
+		if ixMin == 1 and ixMax == sx and izMin == 1 and izMax == sz then largePartGridCenter[part] = "whole" end
 	end
 
 	for ix = ixMin, ixMax do
@@ -2931,36 +2934,74 @@ S.rebuild3DBumpsForPart = rebuild3DBumpsForPart
 do
 	local pool = {}
 	local poolLocalCF = {}
+	local poolBp = {} -- (which floor each stud is on: every big floor in range has them now)
 	local activeCount = 0
-	local lastCellX, lastCellZ, lastBaseplate, lastBaseColor, lastRange, lastMode = nil, nil, nil, nil, nil, nil
+	local farLocalCF, farBp, farCount = {}, {}, 0
+	local lastBaseplate, lastSig, lastMode = nil, nil, nil
+	local NEAR_MAX, FRONT_MAX = 40, 120
 
-	local function getBaseplateUnder(pos)
-		local bestPart = nil
-		local bestY = -math.huge
+	-- the big floors (64 x 64 and up) with any of their top within the range (a sphere round you), nearest first
+	local function baseplatesInRange(pos, range)
+		local list, dist = {}, {}
 		for bp in pairs(trackedBaseplates) do
-			if bp and bp.Parent and bp.Transparency < 0.95 and not bp:GetAttribute("No2005Bumps") then
-				local halfX, halfZ = bp.Size.X * 0.5, bp.Size.Z * 0.5
-				local rel = bp.CFrame:PointToObjectSpace(pos)
-				if math.abs(rel.X) <= halfX + 40 and math.abs(rel.Z) <= halfZ + 40 then
-					local topY = bp.Position.Y + bp.Size.Y * 0.5
-					if topY > bestY and topY <= pos.Y + 45 then
-						bestY = topY
-						bestPart = bp
+			if bp and bp.Parent then
+				if bp.Transparency < 0.95 and not bp:GetAttribute("No2005Bumps") then
+					local rel = bp.CFrame:PointToObjectSpace(pos)
+					local dx = math.max(0, math.abs(rel.X) - bp.Size.X * 0.5)
+					local dz = math.max(0, math.abs(rel.Z) - bp.Size.Z * 0.5)
+					local dyTop = rel.Y - bp.Size.Y * 0.5
+					-- (a floor whose top is well above you is a ceiling: its studs face away)
+					if dyTop > -45 then
+						local d = math.sqrt(dx * dx + dz * dz + dyTop * dyTop)
+						if d <= range then
+							table.insert(list, bp)
+							dist[bp] = d
+						end
 					end
 				end
 			else
 				trackedBaseplates[bp] = nil
 			end
 		end
-		return bestPart
+		table.sort(list, function(a, b) return dist[a] < dist[b] end)
+		return list
 	end
 
-	local farPool = {} -- (the far ridges: one per row of studs beyond FRONT_MAX, see below)
+	-- (the flat studs stay on the whole floor, so the studs go on as far as it does; the 3D ones are on top of them)
+	local flatShown = setmetatable({}, { __mode = "k" })
+	local function showFlatStuds(bp)
+		if flatShown[bp] then return end
+		flatShown[bp] = true
+		for _, ch in ipairs(bp:GetChildren()) do
+			if (ch:IsA("Texture") or ch:IsA("Decal")) and ch:GetAttribute("Orig2DStudTrans") ~= nil then
+				ch.Transparency = ch:GetAttribute("Orig2DStudTrans")
+			end
+		end
+		if not S.CustomStudUrl then
+			pcall(function() bp.Material = Enum.Material.Plastic bp.TopSurface = Enum.SurfaceType.Studs end)
+		else
+			local tex = bp:FindFirstChild("Classic2005StudTexture")
+			if not tex then
+				tex = Instance.new("Texture")
+				tex.Name = "Classic2005StudTexture"
+				tex.Face = Enum.NormalId.Top
+				tex.StudsPerTileU = 1
+				tex.StudsPerTileV = 1
+				tex.Parent = bp
+			end
+			tex.Texture = S.CustomStudUrl
+			tex.Transparency = bp.Transparency
+		end
+	end
+	S.resetFlatStudsShown = function() table.clear(flatShown) end
+
+	local farPool = {} -- (the far ridges: one per row of studs past the single ones)
 	local function hideFar(from)
 		for i = from or 1, #farPool do farPool[i].Transparency = 1 end
 	end
 	local function hideBaseplatePool()
 		activeCount = 0
+		farCount = 0
 		for i = 1, #pool do
 			if pool[i] then
 				pool[i].Transparency = 1
@@ -2970,23 +3011,33 @@ do
 	end
 	S.hideBaseplatePool = hideBaseplatePool
 
+	-- a floor that moved: its studs go with it (each stud knows its floor)
+	local lastCF = setmetatable({}, { __mode = "k" })
 	S.syncBaseplatePoolWithMovedBaseplate = function()
-		if S.studMode ~= "3D" or not lastBaseplate or not lastBaseplate.Parent or activeCount == 0 then
+		if S.studMode ~= "3D" or (activeCount == 0 and farCount == 0) then
 			return
 		end
-		local bpCF = lastBaseplate.CFrame
-		if bpCF ~= S.lastBaseplateCF then
-			S.lastBaseplateCF = bpCF
-			local col = lastBaseplate.Color
-			local trans = lastBaseplate.Transparency
-			for i = 1, activeCount do
-				local b = pool[i]
-				local lcf = poolLocalCF[i]
-				if b and lcf then
-					b.CFrame = bpCF * lcf
-					b.Color = col
-					b.Transparency = trans
-				end
+		local moved = {}
+		local function check(bp)
+			if moved[bp] == nil then
+				moved[bp] = bp.Parent ~= nil and lastCF[bp] ~= nil and lastCF[bp] ~= bp.CFrame
+				lastCF[bp] = bp.Parent and bp.CFrame or nil
+			end
+			return moved[bp]
+		end
+		for i = 1, activeCount do
+			local bp, b, lcf = poolBp[i], pool[i], poolLocalCF[i]
+			if bp and b and lcf and check(bp) then
+				b.CFrame = bp.CFrame * lcf
+				b.Color = bp.Color
+				b.Transparency = bp.Transparency
+			end
+		end
+		for i = 1, farCount do
+			local bp, r, lcf = farBp[i], farPool[i], farLocalCF[i]
+			if bp and r and lcf and check(bp) then
+				r.CFrame = bp.CFrame * lcf
+				r.Transparency = bp.Transparency
 			end
 		end
 	end
@@ -3026,7 +3077,9 @@ do
 										pcall(rebuild3DBumpsForPart, p)
 									elseif (math.floor(p.Size.X + 0.1) * math.floor(p.Size.Z + 0.1)) > 400 then
 										local curCell = Vector2.new(math.floor(rel.X * 0.25 + 0.5), math.floor(rel.Z * 0.25 + 0.5))
-										if largePartGridCenter[p] ~= curCell then
+										local whole = largePartGridCenter[p] == "whole"
+											and math.abs(rel.X) + hx <= rLimit and math.abs(rel.Z) + hz <= rLimit
+										if not whole and largePartGridCenter[p] ~= curCell then
 											pcall(rebuild3DBumpsForPart, p)
 										end
 									end
@@ -3042,196 +3095,170 @@ do
 					end
 
 					-- Update range-limited 3D baseplate studs locked to bp's OWN local stud coordinates!
-					local bp = getBaseplateUnder(refPos)
-					if bp then
-						-- (Addtion-Scripts) the flat studs stay on the whole baseplate, so the studs go on as far as it does; the 3D ones
-						-- are only the ring round you, on top of them
-						if S.baseFlatShown ~= bp then
-							S.baseFlatShown = bp
-							for _, ch in ipairs(bp:GetChildren()) do
-								if (ch:IsA("Texture") or ch:IsA("Decal")) and ch:GetAttribute("Orig2DStudTrans") ~= nil then
-									ch.Transparency = ch:GetAttribute("Orig2DStudTrans")
-								end
-							end
-							if not S.CustomStudUrl then
-								pcall(function() bp.Material = Enum.Material.Plastic bp.TopSurface = Enum.SurfaceType.Studs end)
-							else
-								local tex = bp:FindFirstChild("Classic2005StudTexture")
-								if not tex then
-									tex = Instance.new("Texture")
-									tex.Name = "Classic2005StudTexture"
-									tex.Face = Enum.NormalId.Top
-									tex.StudsPerTileU = 1
-									tex.StudsPerTileV = 1
-									tex.Parent = bp
-								end
-								tex.Texture = S.CustomStudUrl
-								tex.Transparency = bp.Transparency
-							end
+					-- (Addtion-Scripts) EVERY big floor in range, not only the one under you: the circle went on growing only as far
+					-- as that floor's edge, and the floors next to it had no 3D studs at all (the user: "the circle stops at a certain
+					-- point, even if I keep increasing it"). Round you: single studs in a circle (NEAR_MAX at most) and out to
+					-- FRONT_MAX in front; past them, out to the whole range ALL ROUND (a circle, not just what you look at), each
+					-- row of studs is one long stud-high ridge, as far-off studs look. The range is a sphere: a floor far above or
+					-- below gets the circle the height leaves of it.
+					local bps = baseplatesInRange(refPos, rLimit)
+					for _, bp in ipairs(bps) do showFlatStuds(bp) end
+					local fxW, fzW, yawCell = nil, nil, 0
+					pcall(function()
+						local look = Workspace.CurrentCamera.CFrame.LookVector
+						local m = math.sqrt(look.X * look.X + look.Z * look.Z)
+						if m > 0.05 then
+							fxW, fzW = look.X / m, look.Z / m
+							yawCell = math.floor(math.atan2(fxW, fzW) / math.rad(10) + 0.5)
 						end
-						local bpCF = bp.CFrame
-						local relCam = bpCF:PointToObjectSpace(refPos)
-						local cellX = math.floor(relCam.X * 0.5 + 0.5) * 2
-						local cellZ = math.floor(relCam.Z * 0.5 + 0.5) * 2
-						-- (Addtion-Scripts) WHERE YOU LOOK: with a bigger range the studs go further out in front of you (the user
-						-- asked), not in every direction: out to the range (at most FRONT_MAX) inside what the camera sees, and a
-						-- small circle all round you. The camera turning 10 degrees fills the new view in.
-						local FRONT_MAX, NEAR_ALL = 120, 20
-						local fx, fz, yawCell = nil, nil, 0
+					end)
+					local sigParts = { math.floor(refPos.X * 0.5 + 0.5), math.floor(refPos.Y * 0.25 + 0.5), math.floor(refPos.Z * 0.5 + 0.5), yawCell, rLimit }
+					for _, bp in ipairs(bps) do
+						table.insert(sigParts, tostring(bp.CFrame) .. "|" .. tostring(bp.Color) .. "|" .. tostring(bp.Size) .. "|" .. bp.Transparency)
+					end
+					local sig = table.concat(sigParts, ";")
+					if #bps == 0 then
+						if activeCount > 0 or lastSig ~= nil then hideBaseplatePool() end
+						lastSig = nil
+					elseif S.forceBaseplatePoolRefresh or sig ~= lastSig then
+						S.forceBaseplatePoolRefresh = false
+						lastSig = sig
+						lastBaseplate = bps[1]
+						S.lastBaseplateCF = bps[1].CFrame
+						local idx, farIdx, made = 0, 0, 0
+						local cosHalf = -2
 						pcall(function()
 							local cam = Workspace.CurrentCamera
-							local lookL = bpCF:VectorToObjectSpace(cam.CFrame.LookVector)
-							local m = math.sqrt(lookL.X * lookL.X + lookL.Z * lookL.Z)
-							if m > 0.05 then
-								fx, fz = lookL.X / m, lookL.Z / m
-								yawCell = math.floor(math.atan2(fx, fz) / math.rad(10) + 0.5)
-							end
+							local vp = cam.ViewportSize
+							local aspect = (vp.Y > 0) and (vp.X / vp.Y) or 1.8
+							local halfH = math.atan(math.tan(math.rad(cam.FieldOfView) * 0.5) * aspect)
+							cosHalf = math.cos(math.min(math.rad(85), halfH + math.rad(12)))
 						end)
-						if S.forceBaseplatePoolRefresh or cellX ~= lastCellX or cellZ ~= lastCellZ or bp ~= lastBaseplate or bpCF ~= S.lastBaseplateCF or bp.Color ~= lastBaseColor or rLimit ~= lastRange or yawCell ~= S.lastStudYawCell then
-							S.lastStudYawCell = yawCell
-							S.forceBaseplatePoolRefresh = false
-							S.lastBaseplateCF = bpCF
-							lastCellX, lastCellZ, lastBaseplate, lastBaseColor, lastRange = cellX, cellZ, bp, bp.Color, rLimit
+						if cosHalf == -2 then cosHalf = math.cos(math.rad(72)) end
+						local halfAng = math.acos(math.clamp(cosHalf, -1, 1))
+
+						for _, bp in ipairs(bps) do
+							if not bp.Parent then continue end
+							local bpCF = bp.CFrame
+							local relCam = bpCF:PointToObjectSpace(refPos)
 							local sx = math.floor(bp.Size.X + 0.1)
 							local sz = math.floor(bp.Size.Z + 0.1)
 							local midX = (sx + 1) * 0.5
 							local midZ = (sz + 1) * 0.5
 							local topY = bp.Size.Y * 0.5 + 0.07
-							local idx = 0
 							local col = bp.Color
 							local trans = bp.Transparency
-							local bpLimit = math.min(rLimit, 64) -- (a square, not a circle: the corners are filled too)
-							local r2Max = bpLimit * bpLimit * 2
-							-- (in front: out to the range, up to FRONT_MAX; the view's width from the camera's field of view)
-							local frontR = math.min(rLimit, FRONT_MAX)
-							local cosHalf = -2
-							if fx and frontR > bpLimit then
+							-- (the range is a sphere: the height above the floor takes its share)
+							local dy = relCam.Y - topY
+							local function flat(r) local v = r * r - dy * dy return v > 0 and math.sqrt(v) or 0 end
+							local R = flat(rLimit)
+							local nearR = flat(math.min(rLimit, NEAR_MAX))
+							-- the look direction in the floor's own space
+							local fx, fz = nil, nil
+							if fxW then
+								local l = bpCF:VectorToObjectSpace(Vector3.new(fxW, 0, fzW))
+								local m = math.sqrt(l.X * l.X + l.Z * l.Z)
+								if m > 0.05 then fx, fz = l.X / m, l.Z / m end
+							end
+							local frontR = fx and flat(math.min(rLimit, FRONT_MAX)) or nearR
+							local wedge = fx ~= nil and frontR > nearR
+							local near2, front2 = nearR * nearR, frontR * frontR
+
+							-- 1. single studs: the circle round you and the view in front
+							if frontR > 0 then
+								local ixMin = math.max(1, math.floor(relCam.X - frontR + midX))
+								local ixMax = math.min(sx, math.ceil(relCam.X + frontR + midX))
+								local izMin = math.max(1, math.floor(relCam.Z - frontR + midZ))
+								local izMax = math.min(sz, math.ceil(relCam.Z + frontR + midZ))
+								-- (ONE look for what sits on the floor round you, not one per stud)
+								local sitting = {}
 								pcall(function()
-									local cam = Workspace.CurrentCamera
-									local vp = cam.ViewportSize
-									local aspect = (vp.Y > 0) and (vp.X / vp.Y) or 1.8
-									local halfH = math.atan(math.tan(math.rad(cam.FieldOfView) * 0.5) * aspect)
-									cosHalf = math.cos(math.min(math.rad(85), halfH + math.rad(12)))
+									local box = bpCF * CFrame.new(relCam.X, topY, relCam.Z)
+									for _, hitP in ipairs(Workspace:GetPartBoundsInBox(box, Vector3.new(frontR * 2 + 2, 6, frontR * 2 + 2))) do
+										if hitP ~= bp and not hitP:GetAttribute("Is2005Bump") and not hitP:GetAttribute("Is2005HandleArrow")
+											and hitP.Transparency < 0.92 then
+											table.insert(sitting, hitP)
+										end
+									end
 								end)
-								if cosHalf == -2 then cosHalf = math.cos(math.rad(72)) end
-							else
-								frontR = bpLimit
-							end
-							local wedge = (frontR > bpLimit) and fx ~= nil
-							if wedge then bpLimit = frontR end
-							local front2 = frontR * frontR
-							local near2 = NEAR_ALL * NEAR_ALL
-							local ixMin = math.max(1, math.floor(relCam.X - bpLimit + midX))
-							local ixMax = math.min(sx, math.ceil(relCam.X + bpLimit + midX))
-							local izMin = math.max(1, math.floor(relCam.Z - bpLimit + midZ))
-							local izMax = math.min(sz, math.ceil(relCam.Z + bpLimit + midZ))
-
-							-- (Addtion-Scripts) ONE look for what sits on the baseplate round you, not one per stud (17,000 of them): a bare
-							-- baseplate finds nothing and no stud is asked about; with parts on it only the studs under them are
-							local sitting = {}
-							pcall(function()
-								local box = bpCF * CFrame.new(relCam.X, topY, relCam.Z)
-								for _, hitP in ipairs(Workspace:GetPartBoundsInBox(box, Vector3.new(bpLimit * 2 + 2, 6, bpLimit * 2 + 2))) do
-									if hitP ~= bp and not hitP:GetAttribute("Is2005Bump") and not hitP:GetAttribute("Is2005HandleArrow")
-										and hitP.Transparency < 0.92 then
-										table.insert(sitting, hitP)
+								local function mayBeBlocked(w)
+									for k = 1, #sitting do
+										local q = sitting[k]
+										local rel = q.CFrame:PointToObjectSpace(w)
+										local h = q.Size * 0.5
+										if math.abs(rel.X) <= h.X + 0.4 and math.abs(rel.Y) <= h.Y + 0.2 and math.abs(rel.Z) <= h.Z + 0.4 then return true end
 									end
+									return false
 								end
-							end)
-							local function mayBeBlocked(w)
-								for k = 1, #sitting do
-									local q = sitting[k]
-									local rel = q.CFrame:PointToObjectSpace(w)
-									local h = q.Size * 0.5
-									if math.abs(rel.X) <= h.X + 0.4 and math.abs(rel.Y) <= h.Y + 0.2 and math.abs(rel.Z) <= h.Z + 0.4 then return true end
-								end
-								return false
-							end
-							local made = 0
-							for ix = ixMin, ixMax do
-								local lx = ix - midX
-								local dx = lx - relCam.X
-								local dx2 = dx * dx
-								for iz = izMin, izMax do
-									local lz = iz - midZ
-									local dz = lz - relCam.Z
-									local inside
-									if wedge then
+								for ix = ixMin, ixMax do
+									local lx = ix - midX
+									local dx = lx - relCam.X
+									local dx2 = dx * dx
+									for iz = izMin, izMax do
+										local lz = iz - midZ
+										local dz = lz - relCam.Z
 										local d2 = dx2 + dz * dz
-										if d2 <= near2 then
-											inside = true
-										elseif d2 <= front2 then
-											local d = math.sqrt(d2)
-											inside = (dx * fx + dz * fz) >= cosHalf * d
-										else
-											inside = false
+										local inside = d2 <= near2
+										if not inside and wedge and d2 <= front2 then
+											inside = (dx * fx + dz * fz) >= cosHalf * math.sqrt(d2)
 										end
-									else
-										inside = dx2 + dz * dz <= r2Max
-									end
-									if inside then
-										local lcf = CFrame.new(lx, topY, lz)
-										local wcf = bpCF * lcf
-										local blocked = false
-										if #sitting > 0 and mayBeBlocked(wcf.Position) then blocked = isStudBlockedByOtherPart(bp, wcf) end
-										made = made + 1
-										if made % 900 == 0 then task.wait() end -- (a slice a frame, not 3,000 stud moves in one)
-										if not blocked then
-											idx = idx + 1
-											poolLocalCF[idx] = lcf
-											local b = pool[idx]
-											if not b then
-												b = Instance.new("Part")
-												b.Name = "Bump2005"
-												b:SetAttribute("Is2005Bump", true)
-												b.Shape = Enum.PartType.Block
-												b.Material = Enum.Material.SmoothPlastic
-												b.TopSurface = Enum.SurfaceType.Smooth
-												b.BottomSurface = Enum.SurfaceType.Smooth
-												b.LeftSurface = Enum.SurfaceType.Smooth
-												b.RightSurface = Enum.SurfaceType.Smooth
-												b.FrontSurface = Enum.SurfaceType.Smooth
-												b.BackSurface = Enum.SurfaceType.Smooth
-												b.Size = Vector3.new(0.56, 0.14, 0.56)
-												b.CastShadow = false
-												b.Anchored = true
-												b.CanCollide = false
-												b.CanTouch = false
-												b.CanQuery = false
-												b.Massless = true
-												b.Parent = baseStudFolder
-												pool[idx] = b
+										if inside then
+											local lcf = CFrame.new(lx, topY, lz)
+											local wcf = bpCF * lcf
+											local blocked = false
+											if #sitting > 0 and mayBeBlocked(wcf.Position) then blocked = isStudBlockedByOtherPart(bp, wcf) end
+											made = made + 1
+											if made % 900 == 0 then task.wait() end -- (a slice a frame)
+											if not blocked then
+												idx = idx + 1
+												poolLocalCF[idx] = lcf
+												poolBp[idx] = bp
+												local b = pool[idx]
+												if not b then
+													b = Instance.new("Part")
+													b.Name = "Bump2005"
+													b:SetAttribute("Is2005Bump", true)
+													b.Shape = Enum.PartType.Block
+													b.Material = Enum.Material.SmoothPlastic
+													for _, f in ipairs({ "TopSurface", "BottomSurface", "LeftSurface", "RightSurface", "FrontSurface", "BackSurface" }) do
+														b[f] = Enum.SurfaceType.Smooth
+													end
+													b.Size = Vector3.new(0.56, 0.14, 0.56)
+													b.CastShadow = false
+													b.Anchored = true
+													b.CanCollide = false
+													b.CanTouch = false
+													b.CanQuery = false
+													b.Massless = true
+													b.Parent = baseStudFolder
+													pool[idx] = b
+												end
+												b.Color = col
+												b.Transparency = trans
+												b.CFrame = wcf
 											end
-											b.Color = col
-											b.Transparency = trans
-											b.CFrame = wcf
 										end
 									end
 								end
 							end
-							activeCount = idx
-							for i = idx + 1, #pool do
-								pool[i].Transparency = 1
-							end
 
-							-- (Addtion-Scripts) FAR STUDS: past FRONT_MAX, out to the whole range (1000 too), each row of studs inside
-							-- the view is one long stud-high ridge, as far-off studs look (a few pixels each); at most a couple of
-							-- thousand parts, worked out row by row, not stud by stud
-							local farIdx = 0
-							if wedge and rLimit > FRONT_MAX and fx then
-								local R = rLimit
-								local half = math.acos(math.clamp(cosHalf, -1, 1))
-								-- rows across the view: along X when looking more along Z, else along Z
-								local alongX = math.abs(fz) >= math.abs(fx)
-								-- the view's two edges as half-planes through the camera (p . n >= 0)
-								local ang = math.atan2(fz, fx)
-								local n1x, n1z = math.cos(ang + half - math.pi / 2), math.sin(ang + half - math.pi / 2)
-								local n2x, n2z = math.cos(ang - half + math.pi / 2), math.sin(ang - half + math.pi / 2)
-								-- (studs sit at i - mid for i = 1 .. size: on half steps when a side is even)
+							-- 2. far studs: every row of studs between the single studs and the range, all round
+							if R > nearR then
+								-- rows across: along X when looking more along Z (or no look direction), else along Z
+								local alongX = (not fx) or math.abs(fz) >= math.abs(fx)
 								local rowOff, rowCount = alongX and midZ or midX, alongX and sz or sx
 								local runOff, runCount = alongX and midX or midZ, alongX and sx or sz
 								local camRow = alongX and relCam.Z or relCam.X
 								local camRun = alongX and relCam.X or relCam.Z
+								local n1t, n1c, n2t, n2c
+								if wedge then
+									local ang = math.atan2(fz, fx)
+									local n1x, n1z = math.cos(ang + halfAng - math.pi / 2), math.sin(ang + halfAng - math.pi / 2)
+									local n2x, n2z = math.cos(ang - halfAng + math.pi / 2), math.sin(ang - halfAng + math.pi / 2)
+									n1t, n1c = alongX and n1x or n1z, alongX and n1z or n1x
+									n2t, n2c = alongX and n2x or n2z, alongX and n2z or n2x
+								end
+								local farCol = col:Lerp(Color3.new(0, 0, 0), 0.16)
 								local function addRidge(a, b, row)
 									a = math.max(1, math.ceil(a + runOff)) - runOff
 									b = math.min(runCount, math.floor(b + runOff)) - runOff
@@ -3257,67 +3284,86 @@ do
 									end
 									local len = b - a + 0.56
 									local mid = (a + b) * 0.5
-									-- (far off, a 0.14-high stud is far under a pixel and a phone doesn't draw it at all, so the row grows
-									-- taller with distance (0.14 up to 80 studs away, then in step with it) and stays a visible line)
+									-- (far off a 0.14-high stud is under a pixel: the row grows taller with distance and stays a line)
 									local dRun, dRow = mid - camRun, row - camRow
-									local dist = math.sqrt(dRun * dRun + dRow * dRow)
+									local dist = math.sqrt(dRun * dRun + dRow * dRow + dy * dy)
 									local h = 0.14 * math.max(1, dist / 80)
 									local y = topY - 0.07 + h * 0.5
+									local lcf, size
 									if alongX then
-										r.Size = Vector3.new(len, h, 0.56)
-										r.CFrame = bpCF * CFrame.new(mid, y, row)
+										size, lcf = Vector3.new(len, h, 0.56), CFrame.new(mid, y, row)
 									else
-										r.Size = Vector3.new(0.56, h, len)
-										r.CFrame = bpCF * CFrame.new(row, y, mid)
+										size, lcf = Vector3.new(0.56, h, len), CFrame.new(row, y, mid)
 									end
-									-- (a little darker than the baseplate, like a stud's shaded side: far off, the same grey vanished into
-									-- the floor and the rows didn't show)
-									r.Color = col:Lerp(Color3.new(0, 0, 0), 0.16)
+									r.Size = size
+									r.CFrame = bpCF * lcf
+									farLocalCF[farIdx] = lcf
+									farBp[farIdx] = bp
+									r.Color = farCol
 									r.Transparency = trans
 								end
-								for ri = math.max(1, math.ceil(camRow - R + rowOff)), math.min(rowCount, math.floor(camRow + R + rowOff)) do
+								-- what is left of [lo, hi] once [a, b] is taken out (one or two pieces)
+								local function cut(list, a, b)
+									local out = {}
+									for _, seg in ipairs(list) do
+										if b <= seg[1] or a >= seg[2] then
+											table.insert(out, seg)
+										else
+											if a > seg[1] then table.insert(out, { seg[1], a }) end
+											if b < seg[2] then table.insert(out, { b, seg[2] }) end
+										end
+									end
+									return out
+								end
+								local rowMin = math.max(1, math.ceil(camRow - R + rowOff))
+								local rowMax = math.min(rowCount, math.floor(camRow + R + rowOff))
+								for ri = rowMin, rowMax do
 									local row = ri - rowOff
-									local c = row - camRow -- (the row's distance from the camera, across)
+									local c = row - camRow
 									local outer = R * R - c * c
 									if outer > 0 then
-										local lo, hi = -math.sqrt(outer), math.sqrt(outer)
-										-- inside both view edges: n . p >= 0, p = (t, c) along the row (in X/Z order)
-										local ok = true
-										for _, n in ipairs({ { n1x, n1z }, { n2x, n2z } }) do
-											local nt, nc = alongX and n[1] or n[2], alongX and n[2] or n[1]
-											local k = nc * c -- n . p = nt * t + k >= 0
-											if math.abs(nt) < 1e-6 then
-												if k < 0 then ok = false end
-											elseif nt > 0 then
-												lo = math.max(lo, -k / nt)
-											else
-												hi = math.min(hi, -k / nt)
+										local half = math.sqrt(outer)
+										local segs = { { -half, half } }
+										-- the single studs' circle
+										local inner = near2 - c * c
+										if inner > 0 then
+											local ih = math.sqrt(inner)
+											segs = cut(segs, -ih, ih)
+										end
+										-- and their view in front (the view's two edges, inside the front circle)
+										if wedge and #segs > 0 then
+											local fr = front2 - c * c
+											if fr > 0 then
+												local lo, hi = -math.sqrt(fr), math.sqrt(fr)
+												local ok = true
+												for _, n in ipairs({ { n1t, n1c }, { n2t, n2c } }) do
+													local nt, k = n[1], n[2] * c
+													if math.abs(nt) < 1e-6 then
+														if k < 0 then ok = false end
+													elseif nt > 0 then
+														lo = math.max(lo, -k / nt)
+													else
+														hi = math.min(hi, -k / nt)
+													end
+												end
+												if ok and hi > lo then segs = cut(segs, lo, hi) end
 											end
 										end
-										if ok and hi > lo then
-											-- leave out what the single studs already cover (inside FRONT_MAX)
-											local inner = FRONT_MAX * FRONT_MAX - c * c
-											if inner > 0 then
-												local ia, ib = -math.sqrt(inner), math.sqrt(inner)
-												if lo < ia then addRidge(camRun + lo, camRun + math.min(hi, ia), row) end
-												if hi > ib then addRidge(camRun + math.max(lo, ib), camRun + hi, row) end
-											else
-												addRidge(camRun + lo, camRun + hi, row)
-											end
-										end
+										for _, seg in ipairs(segs) do addRidge(camRun + seg[1], camRun + seg[2], row) end
 									end
 									if farIdx > 0 and farIdx % 400 == 0 then task.wait() end
 								end
 							end
-							hideFar(farIdx + 1)
-							if farIdx > 0 and not S.saidFarStuds then
-								S.saidFarStuds = true
-								print("[2005] 3D studs: out to " .. tostring(rLimit) .. " studs in front (" .. farIdx .. " far stud rows past "
-									.. FRONT_MAX .. ")")
-							end
 						end
-					else
-						hideBaseplatePool()
+
+						activeCount = idx
+						for i = idx + 1, #pool do pool[i].Transparency = 1 end
+						farCount = farIdx
+						hideFar(farIdx + 1)
+						if not S.saidFarStuds or S.saidFarStuds ~= rLimit then
+							S.saidFarStuds = rLimit
+							print(string.format("[2005] 3D studs: %d studs all round on %d floor(s) (%d single studs, %d far rows)", rLimit, #bps, idx, farIdx))
+						end
 					end
 				end
 				task.wait(0.18)
@@ -3352,6 +3398,8 @@ local function refreshAllStudsForMode()
 				pcall(hide2DStudTexturesOnPart, bp)
 			end
 		end
+		-- (the flat studs just hidden on the big floors are shown again under the 3D ones)
+		if S.resetFlatStudsShown then S.resetFlatStudsShown() end
 		S.forceBaseplatePoolRefresh = true
 	end
 	if S.rebuildBottomBarContent then
