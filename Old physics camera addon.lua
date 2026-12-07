@@ -1506,3 +1506,65 @@ print("[Retro Master] Full script loaded successfully.")
 
 	print("[Physics/Camera Step] Loaded.")
 end)
+-- (Addtion-Scripts) NO STUDS ON PLAYERS with Bloxy's "2016 textures": that choice puts a stud texture
+-- ("TopSurface_ClassicTexture" ...) on the stud faces of Plastic parts, players' and NPCs' bodies, hats and held
+-- tools included (the user: studs on the player). Any of them on something a Humanoid wears is kept hidden; put
+-- down (a tool dropped back in the world), it shows again.
+task.spawn(function()
+	local genv = (getgenv and getgenv()) or _G
+	if genv.__BPNoPlayerStudsCleanup then pcall(genv.__BPNoPlayerStudsCleanup) end
+	local conns = {}
+	local hidden = setmetatable({}, { __mode = "k" })
+	local function isStud(v)
+		return v.ClassName == "Texture" and string.find(v.Name, "Surface_ClassicTexture$") ~= nil
+	end
+	local function worn(v)
+		local p = v.Parent
+		while p and p ~= workspace and p ~= game do
+			if p:FindFirstChildOfClass("Humanoid") then return true end
+			p = p.Parent
+		end
+		return false
+	end
+	local function check(t)
+		if not t.Parent then return end
+		if worn(t) then
+			if not hidden[t] then
+				hidden[t] = { t.Transparency }
+				hidden[t].conn = t:GetPropertyChangedSignal("Transparency"):Connect(function()
+					if hidden[t] and t.Transparency ~= 1 and worn(t) then t.Transparency = 1 end
+				end)
+				hidden[t].anc = t.AncestryChanged:Connect(function() task.defer(check, t) end)
+			end
+			if t.Transparency ~= 1 then t.Transparency = 1 end
+		elseif hidden[t] then
+			local h = hidden[t]
+			hidden[t] = nil
+			h.conn:Disconnect()
+			h.anc:Disconnect()
+			pcall(function() t.Transparency = h[1] end)
+		end
+	end
+	local function consider(v)
+		if isStud(v) then task.defer(check, v) end
+	end
+	table.insert(conns, workspace.DescendantAdded:Connect(consider))
+	-- a tool or hat moved onto a character (or off one): its studs checked again
+	table.insert(conns, workspace.DescendantAdded:Connect(function(v)
+		if v:IsA("Tool") or v:IsA("Accessory") or v:IsA("Model") then
+			task.defer(function()
+				for _, d in ipairs(v:GetDescendants()) do consider(d) end
+			end)
+		end
+	end))
+	for _, v in ipairs(workspace:GetDescendants()) do
+		if isStud(v) then check(v) end
+	end
+	genv.__BPNoPlayerStudsCleanup = function()
+		for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+		for t, h in pairs(hidden) do
+			pcall(function() h.conn:Disconnect() h.anc:Disconnect() t.Transparency = h[1] end)
+		end
+		hidden = {}
+	end
+end)
