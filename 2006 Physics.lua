@@ -1022,12 +1022,31 @@ local function setupCharacterPhysics(character)
         end
     end
 
+    -- (Addtion-Scripts) R15: the body stands on its hip-height spring, which has already stopped the fall by the time the
+    -- Landed state comes (its speed reads 0 or up), so the landing never tipped. The speeds of the last moments in the
+    -- air are kept and used for an R15 landing instead.
+    local airVelY, airHoriz, airAt = 0, 0, -math.huge
+    if isR15 then
+        table.insert(activeConnections, RunService.Heartbeat:Connect(function()
+            if not torso.Parent then return end
+            local st = humanoid:GetState()
+            if st == Enum.HumanoidStateType.Freefall or st == Enum.HumanoidStateType.Jumping then
+                local v = torso.AssemblyLinearVelocity
+                airVelY = v.Y
+                airHoriz = (v * xzVector).Magnitude
+                airAt = os.clock()
+            end
+        end))
+    end
+
     local function onStateChanged(_, newState)
         if newState == Enum.HumanoidStateType.Landed then
             autoRotateTime = os.clock() + 0.25
             lastLandAt = os.clock()
             landEaseUntil = os.clock() + 0.5
             local velY = torso.AssemblyLinearVelocity.Y
+            local r15Air = isR15 and os.clock() - airAt < 0.25
+            if r15Air then velY = math.min(velY, airVelY) end
             if velY >= -250 then
                 landCount += 1
             end
@@ -1051,6 +1070,7 @@ local function setupCharacterPhysics(character)
                 -- always show and can't turn you.
                 if timePeriod <= 14 then
                     local horiz = (torso.AssemblyLinearVelocity * xzVector).Magnitude
+                    if r15Air then horiz = math.max(horiz, airHoriz) end
                     if horiz > 4 then
                         landTilt = math.min(LAND_TILT_MAX, horiz / 16 * LAND_TILT)
                         task.spawn(triggerTilt) -- (FWM's: stops your sideways speed as you land)
