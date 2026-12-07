@@ -261,16 +261,52 @@ local function startClimbingFWM(o)
         end
         return kept
     end
-    local function smallIn(parts)
+    -- (Addtion-Scripts) A STAIR STEP IS NOT A RUNG: a small brick whose top is low enough to step onto, with nothing to
+    -- take hold of above it, is walked up, not climbed (stairs started a climb and floated you up them, the user's video)
+    local STEP_UP = 2.4
+    local function feetY()
+        if isR15 then return rootPart.Position.Y - rootPart.Size.Y / 2 - o.hipBase() end
+        return rootPart.Position.Y - rootPart.Size.Y / 2 - 2
+    end
+    local function topOf(part)
+        local c = part.CFrame
+        local h = (math.abs(c.RightVector.Y) * part.Size.X + math.abs(c.UpVector.Y) * part.Size.Y
+            + math.abs(c.LookVector.Y) * part.Size.Z) / 2
+        return part.Position.Y + h
+    end
+    local function rawSmallIn(parts)
         for _, part in ipairs(parts) do
             if small(part) then return part end
         end
         return nil
     end
+    local function isStep(part)
+        if topOf(part) > feetY() + STEP_UP then return false end
+        -- a rung above it (a ladder) still climbs
+        local ok, above = pcall(function()
+            return workspace:GetPartBoundsInBox(boxCFrame(CLIMB_CHEST), BOX, overlap)
+        end)
+        if ok and above then
+            for _, other in ipairs(above) do
+                if other ~= part and solid(other) and small(other) then return false end
+            end
+        end
+        return true
+    end
+    local function smallIn(parts)
+        local part = rawSmallIn(parts)
+        if part and isStep(part) then
+            for _, other in ipairs(parts) do
+                if other ~= part and small(other) and not isStep(other) then return other end
+            end
+            return nil
+        end
+        return part
+    end
     -- (improved) trim on a wall is not a ladder: at chest height only something big (and nothing small) = a wall
     local function wallAbove()
         local parts = partsAt(CLIMB_CHEST)
-        if #parts == 0 or smallIn(parts) then return false end
+        if #parts == 0 or rawSmallIn(parts) then return false end
         return true
     end
     local function stickToward()
