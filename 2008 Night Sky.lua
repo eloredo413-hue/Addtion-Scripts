@@ -100,6 +100,14 @@ nightSky.SkyboxLf = CONFIG.BlackSkyboxAsset
 nightSky.SkyboxRt = CONFIG.BlackSkyboxAsset
 nightSky.SkyboxUp = CONFIG.BlackSkyboxAsset
 table.insert(createdInstances, nightSky)
+-- (Addtion-Scripts) the black picture loaded ahead: put up unloaded at the moment it turns night, the sky was
+-- drawn blank (a bright grey) until it came in
+local blackSkyLoaded = false
+task.spawn(function()
+	pcall(function() game:GetService("ContentProvider"):PreloadAsync({ nightSky }) end)
+	blackSkyLoaded = true
+end)
+local holdUntil = nil -- (the darkening layer kept up, solid black, while the black sky comes in)
 
 -- Force StarCount = 0 on any Sky instance so default Roblox stars can never render
 local function lockZeroDefaultStars(sky)
@@ -338,6 +346,14 @@ local function applyShown()
 		end
 	end
 
+	-- (Addtion-Scripts) the moment it turns night, the layer stays up solid black over the swap a little longer
+	-- (longer still when the black picture hasn't loaded), so the change of sky never shows
+	if nightActive and currentNightState ~= true then
+		holdUntil = os.clock() + (blackSkyLoaded and 0.75 or 3)
+	elseif not nightActive then
+		holdUntil = nil
+	end
+
 	if nightActive then
 		-- Stash any regular daytime Sky instances out of Lighting so only the pitch-black sky renders at night
 		for _, child in ipairs(Lighting:GetChildren()) do
@@ -368,7 +384,8 @@ local function applyShown()
 	-- (Addtion-Scripts) the stars come out over sunset and go over sunrise; the layer covers the game's
 	-- sky while it changes (once fully night the black sky itself is up, so it is put away)
 	setStars(amount)
-	setFade(nightActive and 0 or amount)
+	local holding = nightActive and holdUntil ~= nil and os.clock() < holdUntil
+	setFade(holding and 0.999 or (nightActive and 0 or amount))
 end
 
 -- the clock: where the night is going to (the render step below moves what is shown there, no quicker than
@@ -415,6 +432,11 @@ RunService:BindToRenderStep(RENDER_STEP_NAME, Enum.RenderPriority.Camera.Value +
 		else
 			shownAmount = math.max(targetAmount, shownAmount - step)
 		end
+		applyShown()
+	end
+	-- (the hold over the swap to the black sky ending: the layer is put away)
+	if holdUntil and os.clock() >= holdUntil then
+		holdUntil = nil
 		applyShown()
 	end
 	if starCarrier then
