@@ -92,6 +92,25 @@ task.spawn(function()
 		isEvenOlderMoonEnabled  = config.isEvenOlderMoonEnabled or false,
 		isBevelPartsEnabled     = config.isBevelPartsEnabled or false,
 		is2014ShadowsEnabled    = config.is2014ShadowsEnabled or false,
+		-- stencil shadows (Stencil Shadows.lua) and its settings: the ones on by default stay on unless unticked
+		isStencilShadowsEnabled     = config.isStencilShadowsEnabled or false,
+		isStencil2008Enabled        = config.isStencil2008Enabled ~= false,
+		isStencil2013Enabled        = config.isStencil2013Enabled or false,
+		isStencilDynamicEnabled     = config.isStencilDynamicEnabled or false,
+		isStencilDirectEnabled      = config.isStencilDirectEnabled ~= false,
+		isStencilHighlightEnabled   = config.isStencilHighlightEnabled or false,
+		isStencilPixelatedEnabled   = config.isStencilPixelatedEnabled or false,
+		isStencilSeeThroughEnabled  = config.isStencilSeeThroughEnabled or false,
+		isStencilPlayersEnabled     = config.isStencilPlayersEnabled ~= false,
+		isStencilAvatarShadeEnabled = config.isStencilAvatarShadeEnabled ~= false,
+		isStencilTerrainEnabled     = config.isStencilTerrainEnabled ~= false,
+		isStencilDarkSidesEnabled   = config.isStencilDarkSidesEnabled ~= false,
+		isStencilSmoothRoundEnabled = config.isStencilSmoothRoundEnabled or false,
+		isStencilNeonLitEnabled     = config.isStencilNeonLitEnabled ~= false,
+		isStencilFollowGameEnabled  = config.isStencilFollowGameEnabled ~= false,
+		isStencilLoadingEnabled     = config.isStencilLoadingEnabled ~= false,
+		isStencilFastEnabled        = config.isStencilFastEnabled or false,
+		isStencilDiagnosticsEnabled = config.isStencilDiagnosticsEnabled or false,
 		isSlipperyWalkEnabled   = config.isSlipperyWalkEnabled or false,
 		isChatBarEnabled        = config.isChatBarEnabled or false,
 		fpsCap                  = math.max(0, math.floor(tonumber(config.fpsCap) or 0)),
@@ -5629,6 +5648,113 @@ task.spawn(function()
 		watchEntry(cont)
 	end
 
+	------------------------------------------------------------
+	-- STENCIL SHADOWS (Stencil Shadows.lua: the 2008 - 2013 stencil shadow recreation)
+	-- Its settings are read when it starts (getgenv().StencilShadowsConfig), so a setting changed while it is
+	-- on restarts it (a new copy stops the old one by itself). The source is downloaded once.
+	------------------------------------------------------------
+	do
+		local STENCIL_URL = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Stencil%20Shadows.lua"
+		local genv = (getgenv and getgenv()) or _G
+		local source = nil
+		local running = false
+		local restartToken = 0
+
+		local function stencilConfig()
+			return {
+				Edition            = state.isStencil2013Enabled and 2013 or 2008,
+				DynamicShadows     = state.isStencilDynamicEnabled == true,
+				RenderStyle        = state.isStencilHighlightEnabled and "Highlight" or "Direct",
+				ShadowShape        = state.isStencilPixelatedEnabled and "Pixelated" or "Smooth",
+				TransparentShadows = state.isStencilSeeThroughEnabled == true,
+				CharacterShadows   = state.isStencilPlayersEnabled == true,
+				ShadowsOnAvatars   = state.isStencilAvatarShadeEnabled == true,
+				TerrainShadows     = state.isStencilTerrainEnabled == true,
+				ShadeBackFaces     = state.isStencilDarkSidesEnabled == true,
+				RoundShading       = state.isStencilSmoothRoundEnabled and "Smooth" or "Blocky",
+				GlowingPartsStayLit = state.isStencilNeonLitEnabled == true,
+				FollowGameShadows  = state.isStencilFollowGameEnabled == true,
+				LoadingMessage     = state.isStencilLoadingEnabled == true,
+				LoadingCounter     = state.isStencilLoadingEnabled == true,
+				Performance        = state.isStencilFastEnabled and "Fast" or "Auto",
+				ShowDiagnostics    = state.isStencilDiagnosticsEnabled == true,
+			}
+		end
+
+		local function stopStencil()
+			for _, env in ipairs({ _G, genv }) do
+				local fn = rawget(env, "__StencilShadowsCleanup")
+				if type(fn) == "function" then pcall(fn) end
+			end
+			running = false
+		end
+
+		local function startStencil()
+			if not source then
+				local ok, src = pcall(function() return game:HttpGet(STENCIL_URL .. "?v=" .. tostring(os.time())) end)
+				if ok and type(src) == "string" and #src > 1000 then
+					source = src
+				else
+					warn("[Stencil Shadows] Couldn't download Stencil Shadows.lua: " .. tostring(src))
+					return
+				end
+			end
+			if not state.isStencilShadowsEnabled then return end -- (unticked while it downloaded)
+			local cfg = stencilConfig()
+			_G.StencilShadowsConfig = cfg
+			genv.StencilShadowsConfig = cfg
+			local chunk, err = loadstring(source, "=Stencil Shadows")
+			if not chunk then
+				warn("[Stencil Shadows] Couldn't compile: " .. tostring(err))
+				return
+			end
+			stopStencil()
+			local ok, runErr = pcall(chunk)
+			if not ok then
+				warn("[Stencil Shadows] Error starting: " .. tostring(runErr))
+				stopStencil()
+				return
+			end
+			running = true
+			print(string.format("[Stencil Shadows] On: %d look, %s style%s", cfg.Edition, cfg.RenderStyle,
+				cfg.DynamicShadows and ", dynamic shadows" or ""))
+		end
+
+		function actions.applyStencilShadows()
+			startStencil()
+		end
+
+		function actions.restoreStencilShadows()
+			restartToken = restartToken + 1
+			stopStencil()
+			print("[Stencil Shadows] Off.")
+		end
+
+		-- a setting changed: restart once, a moment later (a pick that unticks its partner changes two at once)
+		local function settingChanged()
+			if not state.isStencilShadowsEnabled then return end
+			restartToken = restartToken + 1
+			local token = restartToken
+			task.delay(0.35, function()
+				if token == restartToken and state.isStencilShadowsEnabled then startStencil() end
+			end)
+		end
+		actions.stencilSettingChanged = settingChanged
+
+		-- the two pairs (look, style): unticking the one that's on ticks the other, so one is always on
+		function actions.stencilPairOff(stateKey, partnerKey)
+			return function()
+				if not state[partnerKey] then
+					state[partnerKey] = true
+					local row = rows[partnerKey]
+					if row then row.checkbox.Text = "✓" end
+					saveConfig()
+				end
+				settingChanged()
+			end
+		end
+	end
+
 	createCategory("BPCategoryGraphics", "graphics & lighting")
 
 	createAddonRow({
@@ -5849,9 +5975,223 @@ task.spawn(function()
 		label         = "2014 shadows",
 		yPos          = startY,
 		stateKey      = "is2014ShadowsEnabled",
+		exclusiveWith = { "isStencilShadowsEnabled" },
 		onEnable      = actions.apply2014Shadows,
 		onDisable     = actions.restore2014Shadows,
 		helpText      = "The old blob shadow (as under the characters in the 2013 Roblox app), from Rowind's 2014 character shadow test: each character casts a soft round blob instead of its own shadow, right under its feet on the ground or whatever is below, almost half darker in the middle and fading smoothly out to nothing, the same at any time of day, fainter and smaller the higher it is above the ground, none at night. Materials and textures don't change it. Characters within 150 studs (the nearest 16). Untick to give characters their own shadows back."
+	})
+
+	createDropdown({
+		containerName = "StencilDropdownContainer",
+		arrowName     = "StencilDropdownArrow",
+		helpName      = "StencilDropdownHelpButton",
+		label         = "stencil shadows",
+		yPos          = startY,
+		helpText      = "Press the arrow for the stencil shadows (the 2008 - 2013 shadow look): the first row turns them on, the others are their settings (the look, dynamic shadows, the style and the rest). Settings are kept when they're off, and changing one while they're on restarts them with it.",
+		options = {
+			{
+				containerName = "StencilShadowsContainer",
+				checkboxName  = "StencilShadowsCheckbox",
+				helpName      = "StencilShadowsHelpButton",
+				label         = "stencil shadows",
+				stateKey      = "isStencilShadowsEnabled",
+				exclusiveWith = { "is2014ShadowsEnabled" },
+				onEnable      = actions.applyStencilShadows,
+				onDisable     = actions.restoreStencilShadows,
+				helpText      = "Turns the stencil shadows on: the hard, see-through shadows of 2008 - 2013, cast by every part, mesh and player onto everything behind it, following the sun and the moon. Roblox's own shadows are off while it's on (except with dynamic shadows). The rows below are its settings: changing one while it's on restarts it with the new setting. Press 9 to switch between these and Roblox's shadows. Not with 2014 shadows (one or the other). Untick to put Roblox's shadows back."
+			},
+			{
+				containerName = "Stencil2008Container",
+				checkboxName  = "Stencil2008Checkbox",
+				helpName      = "Stencil2008HelpButton",
+				label         = "classic (2008)",
+				stateKey      = "isStencil2008Enabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencil2013Enabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencil2008Enabled", "isStencil2013Enabled"),
+				helpText      = "The classic look, 2008 to early 2013: only the sun and moon matter, and lamps are shadowed like everything else. One of classic (2008) / 2013 lamps is always on."
+			},
+			{
+				containerName = "Stencil2013Container",
+				checkboxName  = "Stencil2013Checkbox",
+				helpName      = "Stencil2013HelpButton",
+				label         = "2013 lamps",
+				stateKey      = "isStencil2013Enabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencil2008Enabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencil2013Enabled", "isStencil2008Enabled"),
+				helpText      = "The 2013 look: lamps (PointLights, SpotLights, SurfaceLights) light up the shadows where they shine, and things in their light cast a shadow from them. One of classic (2008) / 2013 lamps is always on."
+			},
+			{
+				containerName = "StencilDynamicContainer",
+				checkboxName  = "StencilDynamicCheckbox",
+				helpName      = "StencilDynamicHelpButton",
+				label         = "dynamic shadows",
+				stateKey      = "isStencilDynamicEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Works with either look: Roblox draws the map's shadows itself, like the later versions, and players keep their stencil shadow (Roblox's own shadow of them is off on your screen, so there are never two)."
+			},
+			{
+				containerName = "StencilDirectContainer",
+				checkboxName  = "StencilDirectCheckbox",
+				helpName      = "StencilDirectHelpButton",
+				label         = "direct style",
+				stateKey      = "isStencilDirectEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencilHighlightEnabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencilDirectEnabled", "isStencilHighlightEnabled"),
+				helpText      = "See-through shadow pieces with smooth edges. Where shadows overlap they're cut apart, so they never get darker, as stencil shadows looked. One of direct / highlight style is always on."
+			},
+			{
+				containerName = "StencilHighlightContainer",
+				checkboxName  = "StencilHighlightCheckbox",
+				helpName      = "StencilHighlightHelpButton",
+				label         = "highlight style",
+				stateKey      = "isStencilHighlightEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencilDirectEnabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencilHighlightEnabled", "isStencilDirectEnabled"),
+				helpText      = "All shadows merged by one Highlight. Less work to build, but Roblox draws Highlights with jagged edges on phones. One of direct / highlight style is always on."
+			},
+			{
+				containerName = "StencilPixelatedContainer",
+				checkboxName  = "StencilPixelatedCheckbox",
+				helpName      = "StencilPixelatedHelpButton",
+				label         = "pixelated",
+				stateKey      = "isStencilPixelatedEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Shadows made of square pixels, like a low-resolution shadow map, instead of smooth ones."
+			},
+			{
+				containerName = "StencilSeeThroughContainer",
+				checkboxName  = "StencilSeeThroughCheckbox",
+				helpName      = "StencilSeeThroughHelpButton",
+				label         = "see-through cast",
+				stateKey      = "isStencilSeeThroughEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "See-through parts cast lighter shadows tinted with their own color (off: they cast none, as in the old engine)."
+			},
+			{
+				containerName = "StencilPlayersContainer",
+				checkboxName  = "StencilPlayersCheckbox",
+				helpName      = "StencilPlayersHelpButton",
+				label         = "player shadows",
+				stateKey      = "isStencilPlayersEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Players and NPCs cast stencil shadows of their real outline, rebuilt as they move. Untick for the map's shadows only."
+			},
+			{
+				containerName = "StencilAvatarShadeContainer",
+				checkboxName  = "StencilAvatarShadeCheckbox",
+				helpName      = "StencilAvatarShadeHelpButton",
+				label         = "avatar shading",
+				stateKey      = "isStencilAvatarShadeEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Avatars get their dark sides (away from the light) and are darkened when they stand in a shadow."
+			},
+			{
+				containerName = "StencilTerrainContainer",
+				checkboxName  = "StencilTerrainCheckbox",
+				helpName      = "StencilTerrainHelpButton",
+				label         = "terrain shadows",
+				stateKey      = "isStencilTerrainEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Shadows drape over terrain too. Untick for shadows on parts only."
+			},
+			{
+				containerName = "StencilDarkSidesContainer",
+				checkboxName  = "StencilDarkSidesCheckbox",
+				helpName      = "StencilDarkSidesHelpButton",
+				label         = "dark sides",
+				stateKey      = "isStencilDarkSidesEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "The sides of parts that face away from the light are dark, as if inside the old shadow volumes."
+			},
+			{
+				containerName = "StencilSmoothRoundContainer",
+				checkboxName  = "StencilSmoothRoundCheckbox",
+				helpName      = "StencilSmoothRoundHelpButton",
+				label         = "smooth round",
+				stateKey      = "isStencilSmoothRoundEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Balls and cylinders darken along their real curve. Unticked: in steps, facet by facet, like the old engine's low-poly balls."
+			},
+			{
+				containerName = "StencilNeonLitContainer",
+				checkboxName  = "StencilNeonLitCheckbox",
+				helpName      = "StencilNeonLitHelpButton",
+				label         = "neon stays lit",
+				stateKey      = "isStencilNeonLitEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Neon parts give off light, so shadows don't darken them."
+			},
+			{
+				containerName = "StencilFollowGameContainer",
+				checkboxName  = "StencilFollowGameCheckbox",
+				helpName      = "StencilFollowGameHelpButton",
+				label         = "follow game",
+				stateKey      = "isStencilFollowGameEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "A game that has its own shadows switched off gets no stencil shadows from the sun either. Untick to have them in every game."
+			},
+			{
+				containerName = "StencilLoadingContainer",
+				checkboxName  = "StencilLoadingCheckbox",
+				helpName      = "StencilLoadingHelpButton",
+				label         = "loading notice",
+				stateKey      = "isStencilLoadingEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "A counter at the top of the screen while the map's shadows load, and a notice when they're done."
+			},
+			{
+				containerName = "StencilFastContainer",
+				checkboxName  = "StencilFastCheckbox",
+				helpName      = "StencilFastHelpButton",
+				label         = "fast mode",
+				stateKey      = "isStencilFastEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Fewer, bigger shadow pieces (a ball's dark side in one piece, fewer sides on round shadows, no shadows on balls) for a faster game. Unticked: fast only on phones drawing with parts."
+			},
+			{
+				containerName = "StencilDiagnosticsContainer",
+				checkboxName  = "StencilDiagnosticsCheckbox",
+				helpName      = "StencilDiagnosticsHelpButton",
+				label         = "diagnostics",
+				stateKey      = "isStencilDiagnosticsEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "A small box in the corner says what the stencil shadows see (your avatar, its floor shadow, errors): screenshot it if something looks wrong."
+			},
+		}
 	})
 
 	createAddonRow({
@@ -6371,7 +6711,8 @@ task.spawn(function()
 		-- Untick everything first so the boxes update at once, then restore in order.
 		local restores = {}
 		for stateKey, row in pairs(rows) do
-			if state[stateKey] then
+			-- (a setting of an option, like the stencil shadows' look, is kept: only the option goes off)
+			if state[stateKey] and not row.spec.keepOnUnselect then
 				state[stateKey] = false
 				row.checkbox.Text = ""
 				table.insert(restores, row.spec.onDisable)
@@ -6444,7 +6785,8 @@ task.spawn(function()
 	if state.isOldMoonEnabled then task.spawn(actions.applyOldMoon)
 	elseif state.isEvenOlderMoonEnabled then task.spawn(actions.applyEvenOlderMoon) end
 	if state.isBevelPartsEnabled then task.spawn(actions.applyBevelParts) end
-	if state.is2014ShadowsEnabled then task.spawn(actions.apply2014Shadows) end
+	if state.is2014ShadowsEnabled then task.spawn(actions.apply2014Shadows)
+	elseif state.isStencilShadowsEnabled then task.spawn(actions.applyStencilShadows) end
 	if state.isSlipperyWalkEnabled then task.spawn(actions.applySlipperyWalk) end
 	if state.is2015AudioEnabled then task.spawn(actions.apply2015Audio)
 	elseif state.is2016AudioEnabled then task.spawn(actions.apply2016Audio) end
