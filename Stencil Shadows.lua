@@ -157,6 +157,9 @@ local CONFIG = {
 	CharacterShadows = true,
 	AccessoryShadows = true,
 	AvatarOutlines = true,                -- real avatar outlines from hidden hull copies of their meshes
+	SquareBodyShadows = true,             -- (Addtion-Scripts) torsos, arms and legs cast plain boxes, as the
+	                                      -- old blocky bodies did, not their rounded mesh outline (the head
+	                                      -- keeps its own shape)
 	ExactSilhouettes = true,              -- on flat lit floors, characters cast their exact silhouette
 	SilhouetteOnlyWhenStill = true,       -- ...only while standing still: drawn through a GUI, it
 	                                      -- trails behind a walking player (polygons don't)
@@ -2380,6 +2383,10 @@ do
 		if bodyPart and (uri == nil or uri == "") then
 			return blockyPart() -- (no mesh at all)
 		end
+		-- (Addtion-Scripts) square body shadows: every body part a box, whatever its mesh
+		if bodyPart and not head and CONFIG.SquareBodyShadows then
+			return blockyPart()
+		end
 		-- body parts, hair and hats: dark sides and shade from copies of their real mesh
 		state.shadeKind = "mesh"
 		-- the head and body (not hats or hair) take the shadows crossing them on a shell round
@@ -2456,6 +2463,12 @@ do
 		local info = state.charInfo
 		local bodyPart = R6_MESH[name]
 		local meshId = bodyPart and info and info.charMeshes and info.charMeshes[bodyPart]
+		if meshId and CONFIG.SquareBodyShadows then
+			-- (Addtion-Scripts) square body shadows: the limb's own block, not its package mesh's rounded outline
+			state.shadeKind = "box"
+			state.polyReceive = true
+			return Shapes.box(size)
+		end
 		if meshId then
 			-- the package mesh is drawn at its own size, centred on the limb
 			state.charMesh = meshId

@@ -239,8 +239,18 @@ local function startClimbingFWM(o)
     -- (Addtion-Scripts) only solid parts are something to climb or a wall: not terrain (it counted as a small part, so
     -- walking or jumping into a terrain slope or bump started a climb and floated you up, the user), not parts you walk
     -- through (decoration with CanCollide off), not wedges (you walk up those)
+    -- (Addtion-Scripts) and only what 2006 had to climb: plain bricks and trusses (ladders, rungs). Mesh props (umbrella
+    -- poles, chairs, trees, a MeshPart, a union, a part with a mesh in it) and balls / cylinders counted as small
+    -- parts, so walking into one started a climb and floated you up it (the user's video)
+    local function brickLike(part)
+        if part:IsA("TrussPart") then return true end
+        if part.ClassName ~= "Part" then return false end
+        if part.Shape ~= Enum.PartType.Block then return false end
+        return part:FindFirstChildWhichIsA("DataModelMesh") == nil
+    end
     local function solid(part)
         return part.CanCollide and not part:IsA("Terrain") and not part:IsA("WedgePart") and not part:IsA("CornerWedgePart")
+            and brickLike(part)
     end
     local function partsAt(up)
         local ok, parts = pcall(function() return workspace:GetPartBoundsInBox(boxCFrame(up), BOX, overlap) end)
@@ -1499,7 +1509,11 @@ local function setupCharacterPhysics(character)
             tostring(character:FindFirstChildWhichIsA("Tool") ~= nil), tostring(cam and cam.CameraType and cam.CameraType.Name or "?"))
     end
 
-    table.insert(activeConnections, RunService.RenderStepped:Connect(function(dt)
+    -- (Addtion-Scripts) a bound render step, not RenderStepped: the tilt and the sink are written to the root joint here, and
+    -- a RenderStepped connection can run after other scripts' last-moment work (the stencil shadows follow the body at
+    -- RenderPriority.Last): the body tipped after its shadow was drawn and the shadow clipped through it while it tilted
+    local poseStepName = "BP2006Pose" .. tostring(math.random(1, 1000000000))
+    RunService:BindToRenderStep(poseStepName, Enum.RenderPriority.Character.Value, function(dt)
         if not torso.Parent then return end
         -- (FWM asked for the torso's connected parts here every frame and never used them: dropped, it costs)
 
@@ -1632,7 +1646,14 @@ local function setupCharacterPhysics(character)
         if not isLandingSquash then
             setHipHeight(targetHipHeight)
         end
-    end))
+    end)
+    table.insert(activeConnections, {
+        Connected = true,
+        Disconnect = function(self)
+            self.Connected = false
+            pcall(function() RunService:UnbindFromRenderStep(poseStepName) end)
+        end,
+    })
 
     local glideTouchConnections = {}
     local raycastParams = RaycastParams.new()
