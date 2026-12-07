@@ -2429,6 +2429,9 @@ do
 			local pts, busy = RaySample.get(part, key)
 			if pts and not pts.boxy then
 				return outline(key or ("i" .. state.id), pts, 0.02)
+			elseif pts and bodyPart and fromPackage ~= true then
+				-- (Addtion-Scripts) it traces as a box and isn't known to be a package: the default blocky body
+				return blockyPart()
 			elseif busy then
 				return nil, true
 			end
@@ -2436,6 +2439,12 @@ do
 		-- 4. a stand-in with the part's real size (until the outline arrives, or if it never can)
 		if state.accessory then
 			return Shapes.solidEllipsoid(size * 0.47, lod)
+		end
+		-- (Addtion-Scripts) a body part not known to be from a package is the default blocky body: a block, not the
+		-- rounded stand-in. When the avatar's packages couldn't be read yet (or a script swapped its meshes, or its mesh
+		-- couldn't be traced), players with no package got rounded, cylinder-like shadows (the user's video)
+		if bodyPart and fromPackage ~= true then
+			return blockyPart()
 		end
 		return Shapes.roundedBlock(size, BODY_ROUNDING[name] or 0.3)
 	end
