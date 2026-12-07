@@ -102,6 +102,7 @@ task.spawn(function()
 		isStencilPixelatedEnabled   = config.isStencilPixelatedEnabled or false,
 		isStencilSeeThroughEnabled  = config.isStencilSeeThroughEnabled or false,
 		isStencilPlayersEnabled     = config.isStencilPlayersEnabled ~= false,
+		isStencilSquareEnabled      = config.isStencilSquareEnabled ~= false,
 		isStencilAvatarShadeEnabled = config.isStencilAvatarShadeEnabled ~= false,
 		isStencilTerrainEnabled     = config.isStencilTerrainEnabled ~= false,
 		isStencilDarkSidesEnabled   = config.isStencilDarkSidesEnabled ~= false,
@@ -5668,6 +5669,7 @@ task.spawn(function()
 				ShadowShape        = state.isStencilPixelatedEnabled and "Pixelated" or "Smooth",
 				TransparentShadows = state.isStencilSeeThroughEnabled == true,
 				CharacterShadows   = state.isStencilPlayersEnabled == true,
+				SquareBodyShadows  = state.isStencilSquareEnabled == true,
 				ShadowsOnAvatars   = state.isStencilAvatarShadeEnabled == true,
 				TerrainShadows     = state.isStencilTerrainEnabled == true,
 				ShadeBackFaces     = state.isStencilDarkSidesEnabled == true,
@@ -6091,6 +6093,17 @@ task.spawn(function()
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
 				helpText      = "Players and NPCs cast stencil shadows of their real outline, rebuilt as they move. Untick for the map's shadows only."
+			},
+			{
+				containerName = "StencilSquareContainer",
+				checkboxName  = "StencilSquareCheckbox",
+				helpName      = "StencilSquareHelpButton",
+				label         = "square players",
+				stateKey      = "isStencilSquareEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Players' torsos, arms and legs cast square shadows, as the old blocky bodies did, instead of the rounded outline of their mesh (which looked like cylinders). The head keeps its own shape. Untick for the rounded outlines."
 			},
 			{
 				containerName = "StencilAvatarShadeContainer",
