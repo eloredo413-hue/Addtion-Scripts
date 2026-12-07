@@ -157,9 +157,6 @@ local CONFIG = {
 	CharacterShadows = true,
 	AccessoryShadows = true,
 	AvatarOutlines = true,                -- real avatar outlines from hidden hull copies of their meshes
-	SquareBodyShadows = true,             -- (Addtion-Scripts) torsos, arms and legs cast plain boxes, as the
-	                                      -- old blocky bodies did, not their rounded mesh outline (the head
-	                                      -- keeps its own shape)
 	ExactSilhouettes = true,              -- on flat lit floors, characters cast their exact silhouette
 	SilhouetteOnlyWhenStill = true,       -- ...only while standing still: drawn through a GUI, it
 	                                      -- trails behind a walking player (polygons don't)
@@ -2383,10 +2380,6 @@ do
 		if bodyPart and (uri == nil or uri == "") then
 			return blockyPart() -- (no mesh at all)
 		end
-		-- (Addtion-Scripts) square body shadows: every body part a box, whatever its mesh
-		if bodyPart and not head and CONFIG.SquareBodyShadows then
-			return blockyPart()
-		end
 		-- body parts, hair and hats: dark sides and shade from copies of their real mesh
 		state.shadeKind = "mesh"
 		-- the head and body (not hats or hair) take the shadows crossing them on a shell round
@@ -2429,6 +2422,9 @@ do
 			local pts, busy = RaySample.get(part, key)
 			if pts and not pts.boxy then
 				return outline(key or ("i" .. state.id), pts, 0.02)
+			elseif pts and bodyPart and fromPackage ~= true then
+				-- (Addtion-Scripts) it traces as a box and isn't known to be a package: the default blocky body
+				return blockyPart()
 			elseif busy then
 				return nil, true
 			end
@@ -2436,6 +2432,12 @@ do
 		-- 4. a stand-in with the part's real size (until the outline arrives, or if it never can)
 		if state.accessory then
 			return Shapes.solidEllipsoid(size * 0.47, lod)
+		end
+		-- (Addtion-Scripts) a body part not known to be from a package is the default blocky body: a block, not the
+		-- rounded stand-in. When the avatar's packages couldn't be read yet (or a script swapped its meshes, or its mesh
+		-- couldn't be traced), players with no package got rounded, cylinder-like shadows (the user's video)
+		if bodyPart and fromPackage ~= true then
+			return blockyPart()
 		end
 		return Shapes.roundedBlock(size, BODY_ROUNDING[name] or 0.3)
 	end
@@ -2463,12 +2465,6 @@ do
 		local info = state.charInfo
 		local bodyPart = R6_MESH[name]
 		local meshId = bodyPart and info and info.charMeshes and info.charMeshes[bodyPart]
-		if meshId and CONFIG.SquareBodyShadows then
-			-- (Addtion-Scripts) square body shadows: the limb's own block, not its package mesh's rounded outline
-			state.shadeKind = "box"
-			state.polyReceive = true
-			return Shapes.box(size)
-		end
 		if meshId then
 			-- the package mesh is drawn at its own size, centred on the limb
 			state.charMesh = meshId
