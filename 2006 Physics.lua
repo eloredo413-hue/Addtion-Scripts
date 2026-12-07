@@ -812,6 +812,7 @@ local function setupCharacterPhysics(character)
     local SINK_DEPTH = 1     -- studs: the deepest it goes
     local SINK_DECAY = 0.925 -- kept each 1/60 s while coming back up (SNZ's FloorDrag)
     local sinkOffset = 0
+    local floatFix = 0 -- (see NO FLOATING)
     local sinkFloorY = nil
     local fallTop = nil -- where the root was when this fall began (the highest point since you were last going up)
 
@@ -824,8 +825,48 @@ local function setupCharacterPhysics(character)
         else
             value = value + sinkOffset
         end
+        value = value + floatFix
         humanoid.HipHeight = value
         lastSetHipHeight = value
+    end
+
+    -- (Addtion-Scripts) NO FLOATING: standing on the ground with the floor under the feet clearly lower than the feet (a
+    -- mesh's or terrain's edge, or anything else holding the body up), the body is let down onto it. The floor is the
+    -- highest of five rays under the feet, so the edge of a step you stand on still counts. (the user: floating on
+    -- meshes and terrain)
+    local FLOAT_GAP = 0.3   -- studs above the floor before it counts as floating
+    local FLOAT_MAX = 2.5   -- studs it lets the body down at most
+    local floatRay = RaycastParams.new()
+    floatRay.FilterType = Enum.RaycastFilterType.Exclude
+    floatRay.FilterDescendantsInstances = { character }
+    floatRay.RespectCanCollide = true
+    local FOOT_OFFSETS = { Vector3.new(0, 0, 0), Vector3.new(0.9, 0, 0.45), Vector3.new(-0.9, 0, 0.45),
+        Vector3.new(0.9, 0, -0.45), Vector3.new(-0.9, 0, -0.45) }
+    local function updateFloatFix(dt)
+        local state = humanoid:GetState()
+        local grounded = humanoid.FloorMaterial ~= Enum.Material.Air and (state == Enum.HumanoidStateType.Running
+            or state == Enum.HumanoidStateType.RunningNoPhysics or state == Enum.HumanoidStateType.Landed)
+        if humanoid.Sit or humanoid.SeatPart or not grounded or rootPart.AssemblyLinearVelocity.Y > 3 or rootPart.AssemblyLinearVelocity.Y < -12 then
+            -- (in the air, climbing, sitting: back to the body's own height)
+            floatFix = floatFix * math.exp(-10 * dt)
+            if floatFix > -0.01 then floatFix = 0 end
+            return
+        end
+        local cf = rootPart.CFrame
+        local yaw = CFrame.new(cf.Position) * CFrame.fromAxisAngle(Vector3.new(0, 1, 0), math.atan2(-cf.LookVector.X, -cf.LookVector.Z))
+        local stand = rootPart.Size.Y / 2 + (isR15 and r15HipHeight or 2)
+        local top = nil
+        for _, off in ipairs(FOOT_OFFSETS) do
+            local hit = workspace:Raycast(yaw:PointToWorldSpace(off), Vector3.new(0, -(stand + 6), 0), floatRay)
+            if hit and (not top or hit.Position.Y > top) then top = hit.Position.Y end
+        end
+        if not top then return end
+        -- how far the body stands above where it should, leaving out what this script set itself
+        local excess = (rootPart.Position.Y - top) - stand - floatFix - (isR15 and 0 or sinkOffset)
+        local want = math.clamp(-excess, -FLOAT_MAX, 0)
+        if excess < FLOAT_GAP and floatFix == 0 then return end
+        floatFix = floatFix + (want - floatFix) * (1 - math.exp(-12 * dt))
+        if math.abs(floatFix) < 0.01 then floatFix = 0 end
     end
 
     local autoRotateTime = os.clock()
@@ -1574,6 +1615,7 @@ local function setupCharacterPhysics(character)
         -- (FWM asked for the torso's connected parts here every frame and never used them: dropped, it costs)
 
         updateSink(math.min(dt, 0.1))
+        updateFloatFix(math.min(dt, 0.1))
         landPose(math.min(dt, 0.1))
         applyRootPose()
 
