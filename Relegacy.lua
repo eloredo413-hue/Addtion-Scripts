@@ -1181,12 +1181,12 @@ status.Size = UDim2.new(1, -20, 0, 16)
 status.TextTruncate = Enum.TextTruncate.AtEnd
 
 local BTN_H = touch and 32 or 26
-local onBtn, onStroke = button(panel, "off", 64, BTN_H)
+local onBtn, onStroke = button(panel, "turn on", 92, BTN_H)
 onBtn.Position = UDim2.new(0, 10, 0, 54)
-local defaultsBtn = button(panel, "defaults", 80, BTN_H)
-defaultsBtn.Position = UDim2.new(0, 82, 0, 54)
-local notesBtn = button(panel, "notes", 64, BTN_H)
-notesBtn.Position = UDim2.new(0, 170, 0, 54)
+local defaultsBtn = button(panel, "reset all", 84, BTN_H)
+defaultsBtn.Position = UDim2.new(0, 108, 0, 54)
+local notesBtn = button(panel, "info", 60, BTN_H)
+notesBtn.Position = UDim2.new(0, 198, 0, 54)
 
 local TOP = 54 + BTN_H + 8
 local scroll = realInstance.new("ScrollingFrame")
@@ -1267,7 +1267,8 @@ do
 end
 
 local function setOnLook()
-	onBtn.Text = enabled and "on" or "off"
+	onBtn.Text = enabled and "on (tap: off)" or "turn on"
+	onBtn.TextSize = enabled and 12 or 14
 	onBtn.BackgroundColor3 = enabled and ON_BG or BUTTON
 	onStroke.Color = enabled and ON_STROKE or STROKE
 end
@@ -1276,30 +1277,95 @@ local order = 0
 local function nextOrder() order = order + 1 return order end
 local controls = {}
 
+-- WHAT THE SETTINGS MEAN, in plain words (the ones Relegacy is known to have; any other keeps its own name and comment)
+local NO_VALUE = "nil"
+local COLOR_CHOICES = {
+	{ NO_VALUE, "Relegacy's own" },
+	{ "Color3.fromRGB(0, 0, 0)", "black" },
+	{ "Color3.fromRGB(64, 64, 64)", "dark grey" },
+	{ "Color3.fromRGB(128, 128, 128)", "grey" },
+	{ "Color3.fromRGB(255, 255, 255)", "white" },
+	{ "Color3.fromRGB(196, 40, 28)", "red" },
+	{ "Color3.fromRGB(13, 105, 172)", "blue" },
+}
+local KNOWN = {
+	technology = { label = "lighting to copy", help = "Which old Roblox lighting the game is made to look like.",
+		choices = {
+			{ "Enum.Technology.Voxel", "Voxel: shiny (2013 - 2019)" },
+			{ "Enum.Technology.ShadowMap", "ShadowMap (2018 - 2019)" },
+			{ "Enum.Technology.Compatibility", "Compatibility (2019 - 2024)" },
+			{ "Enum.Technology.Legacy", "Legacy: the original (may look too bright)" },
+		} },
+	highlights = { label = "outlines on parts", help = "The thin outline every part had in old Roblox." },
+	discoloring = { label = "old part colours", help = "Colours parts the way the old outlines made them look." },
+	color = { label = "outline colour", help = "The colour of the outlines.", choices = COLOR_CHOICES },
+	transparency = { label = "outline see-through", help = "0 = solid outlines, 1 = invisible. Tap \"own\" for Relegacy's own.",
+		number = { min = 0, max = 1, step = 0.1 } },
+	year = { label = "studs style", help = "The stud texture put on parts.",
+		choices = {
+			{ "2013", "2013 (with the R logo)" },
+			{ "2017", "2017 (square)" },
+			{ NO_VALUE, "no studs" },
+		} },
+	materials = { label = "studs on every material", help = "Studs on all parts, not only plastic, like before 2019." },
+}
+local function pretty(key)
+	local s = string.gsub(key, "(%l)(%u)", "%1 %2")
+	s = string.gsub(s, "_", " ")
+	return string.lower(s)
+end
+local function prettySection(section)
+	local parts = string.split and string.split(section, ".") or {}
+	if not string.split then for p in string.gmatch(section, "[^%.]+") do table.insert(parts, p) end end
+	if #parts > 1 then table.remove(parts, 1) return pretty(table.concat(parts, " - ")) end
+	local s = string.lower(section)
+	if s == "settings" or s == "config" or s == "configuration" or s == "relegacy" then return "general" end
+	return pretty(section)
+end
+
 local function heading(text)
 	local f = realInstance.new("Frame")
 	f.BackgroundTransparency = 1
-	f.Size = UDim2.new(1, -6, 0, 24)
+	f.Size = UDim2.new(1, -6, 0, 26)
 	f.LayoutOrder = nextOrder()
 	f.Parent = scroll
-	local l = label(f, string.upper(text), 11, GOLD)
-	l.Position = UDim2.new(0, 4, 0, 6)
+	local l = label(f, string.upper(text), 12, GOLD)
+	l.Position = UDim2.new(0, 4, 0, 8)
 	l.Size = UDim2.new(1, -8, 0, 14)
 	l.TextTruncate = Enum.TextTruncate.AtEnd
 	local ln = realInstance.new("Frame")
 	ln.BorderSizePixel = 0
 	ln.BackgroundColor3 = GOLD
 	ln.BackgroundTransparency = 0.5
-	ln.Position = UDim2.new(0, 4, 0, 22)
+	ln.Position = UDim2.new(0, 4, 0, 24)
 	ln.Size = UDim2.new(1, -8, 0, 1)
 	ln.Parent = f
+end
+
+local function nameOf(opt)
+	local k = KNOWN[string.lower(opt.key)]
+	return (k and k.label) or pretty(opt.key)
+end
+local function valueText(opt, v)
+	v = v or opt.value
+	local k = KNOWN[string.lower(opt.key)]
+	local choices = (k and k.choices) or opt.choices
+	if choices then
+		for _, c in ipairs(choices) do if c[1] == v then return c[2] end end
+	end
+	if v == NO_VALUE then return "Relegacy's own" end
+	if v == "true" then return "on" end
+	if v == "false" then return "off" end
+	return string.match(v, "^Enum%.%w+%.(%w+)$") or v
 end
 
 local function optionChanged(opt)
 	saveChoices()
 	if enabled then
-		status.Text = opt.key .. " = " .. opt.value .. ": starting it again with it..."
+		status.Text = nameOf(opt) .. ": " .. valueText(opt) .. " (applying...)"
 		restartSoon()
+	else
+		status.Text = nameOf(opt) .. ": " .. valueText(opt) .. " (saved; used when you turn it on)"
 	end
 end
 
@@ -1307,52 +1373,202 @@ local function enumItems(raw)
 	local typeName = string.match(raw, "^Enum%.(%w+)%.")
 	local items = {}
 	pcall(function()
-		for _, item in ipairs(Enum[typeName]:GetEnumItems()) do table.insert(items, "Enum." .. typeName .. "." .. item.Name) end
+		for _, item in ipairs(Enum[typeName]:GetEnumItems()) do
+			table.insert(items, { "Enum." .. typeName .. "." .. item.Name, item.Name })
+		end
 	end)
 	return items
 end
 
+-- THE CHOICE LIST: a list over the window, tap one to pick it (tap outside to close)
+local popup = nil
+local function closePopup()
+	if popup then popup:Destroy() popup = nil end
+end
+local function openChoices(title, choices, current, onPick, allowTyping)
+	closePopup()
+	local shade = realInstance.new("TextButton")
+	shade.Text = ""
+	shade.AutoButtonColor = false
+	shade.BackgroundColor3 = Color3.new(0, 0, 0)
+	shade.BackgroundTransparency = 0.4
+	shade.Size = UDim2.new(1, 0, 1, 0)
+	shade.ZIndex = 20
+	shade.Parent = panel
+	corner(shade, 6)
+	shade.Activated:Connect(closePopup)
+	popup = shade
+	local box = realInstance.new("ScrollingFrame")
+	box.ZIndex = 21
+	box.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+	box.BorderSizePixel = 0
+	box.Position = UDim2.new(0, 16, 0, 40)
+	box.Size = UDim2.new(1, -32, 1, -56)
+	box.ScrollBarThickness = touch and 6 or 4
+	box.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	box.CanvasSize = UDim2.new(0, 0, 0, 0)
+	box.Parent = shade
+	corner(box, 6)
+	stroke(box)
+	local layout = realInstance.new("UIListLayout")
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	layout.Parent = box
+	local pad = realInstance.new("UIPadding")
+	pad.PaddingTop, pad.PaddingBottom = UDim.new(0, 6), UDim.new(0, 6)
+	pad.PaddingLeft, pad.PaddingRight = UDim.new(0, 6), UDim.new(0, 6)
+	pad.Parent = box
+	local t = label(box, title, 13, GOLD)
+	t.ZIndex = 22
+	t.Size = UDim2.new(1, 0, 0, 20)
+	t.TextTruncate = Enum.TextTruncate.AtEnd
+	for i, c in ipairs(choices) do
+		local b, st = button(box, (c[1] == current and "✓ " or "") .. c[2], 10, BTN_H)
+		b.ZIndex = 22
+		b.LayoutOrder = i
+		b.Size = UDim2.new(1, 0, 0, BTN_H)
+		b.TextSize = 13
+		b.TextXAlignment = Enum.TextXAlignment.Left
+		b.TextTruncate = Enum.TextTruncate.AtEnd
+		local p = realInstance.new("UIPadding")
+		p.PaddingLeft = UDim.new(0, 8)
+		p.Parent = b
+		if c[1] == current then b.BackgroundColor3 = ON_BG st.Color = ON_STROKE end
+		b.Activated:Connect(function()
+			closePopup()
+			onPick(c[1])
+		end)
+	end
+	if allowTyping then
+		local tb = realInstance.new("TextBox")
+		tb.ZIndex = 22
+		tb.LayoutOrder = #choices + 1
+		tb.Size = UDim2.new(1, 0, 0, BTN_H)
+		tb.BackgroundColor3 = BUTTON
+		tb.TextColor3 = Color3.new(1, 1, 1)
+		tb.PlaceholderText = "or type your own (like Color3.fromRGB(0, 0, 0))"
+		tb.PlaceholderColor3 = Color3.fromRGB(170, 170, 170)
+		tb.Text = ""
+		tb.Font = FONT_PLAIN
+		tb.TextSize = 12
+		tb.ClearTextOnFocus = false
+		tb.Parent = box
+		corner(tb, 6)
+		stroke(tb)
+		tb.FocusLost:Connect(function(enter)
+			local text = trim(tb.Text)
+			if text == "" then return end
+			if loadstring("return " .. text) == nil then
+				tb.Text = ""
+				tb.PlaceholderText = "that isn't a value: try again"
+				return
+			end
+			closePopup()
+			onPick(text)
+		end)
+	end
+end
+
 local function optionRow(opt)
+	local k = KNOWN[string.lower(opt.key)]
 	local row = realInstance.new("Frame")
-	row.BackgroundTransparency = 1
+	row.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	row.BackgroundTransparency = 0.95
 	row.Size = UDim2.new(1, -6, 0, ROW)
 	row.AutomaticSize = Enum.AutomaticSize.Y
 	row.LayoutOrder = nextOrder()
 	row.Parent = scroll
-	local name = label(row, opt.key, 14, Color3.new(1, 1, 1))
-	name.Position = UDim2.new(0, 6, 0, 0)
-	name.Size = UDim2.new(0.5, -6, 0, ROW - 2)
+	corner(row, 6)
+	local CW = math.floor(math.min(150, W * 0.46)) -- the control's width
+	local name = label(row, nameOf(opt), 14, Color3.new(1, 1, 1))
+	name.Position = UDim2.new(0, 8, 0, 0)
+	name.Size = UDim2.new(1, -CW - 44, 0, ROW - 2)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
-	local control
-	local function refresh() end
+	-- (changed from Relegacy's own: the name is gold and a reset button shows)
+	local reset = button(row, "↺", 24, BOX)
+	reset.Position = UDim2.new(1, -CW - 36, 0, (ROW - BOX) / 2)
+	reset.TextSize = 14
+
+	local control, refreshControl
+	local function set(v)
+		if v == opt.value then return end
+		opt.value = v
+		refreshControl()
+		optionChanged(opt)
+	end
+	local choices = (k and k.choices)
+	if not choices and opt.kind == "enum" then choices = enumItems(opt.default) end
+	local isColor = not choices and (string.find(string.lower(opt.key), "colou?r") ~= nil or string.match(opt.value, "^Color3") ~= nil)
+	if isColor then choices = COLOR_CHOICES end
+	local numberSpec = k and k.number
+	if not numberSpec and string.match(opt.default, "^%-?[%d%.]+$") and not choices then
+		local isInt = not string.find(opt.default, ".", 1, true)
+		numberSpec = { step = isInt and 1 or 0.1 }
+	end
+
 	if opt.kind == "bool" then
-		control = button(row, "", BOX, BOX)
-		control.Position = UDim2.new(1, -BOX - 8, 0, (ROW - BOX) / 2)
-		function refresh() control.Text = opt.value == "true" and "✓" or "" end
-		control.Activated:Connect(function()
-			opt.value = opt.value == "true" and "false" or "true"
-			refresh()
-			optionChanged(opt)
-		end)
-	elseif opt.kind == "enum" then
-		local items = enumItems(opt.default)
-		control = button(row, "", math.min(140, W * 0.45), BOX)
-		control.Position = UDim2.new(1, -math.min(140, W * 0.45) - 6, 0, (ROW - BOX) / 2)
+		-- an on / off switch
+		local st
+		control, st = button(row, "", 64, BOX)
+		control.Position = UDim2.new(1, -70, 0, (ROW - BOX) / 2)
+		function refreshControl()
+			local on = opt.value == "true"
+			control.Text = on and "on" or "off"
+			control.BackgroundColor3 = on and ON_BG or BUTTON
+			st.Color = on and ON_STROKE or STROKE
+		end
+		control.Activated:Connect(function() set(opt.value == "true" and "false" or "true") end)
+	elseif choices and #choices > 0 then
+		-- a list to pick from
+		control = button(row, "", CW, BOX)
+		control.Position = UDim2.new(1, -CW - 6, 0, (ROW - BOX) / 2)
 		control.TextSize = 12
 		control.TextTruncate = Enum.TextTruncate.AtEnd
-		function refresh() control.Text = string.match(opt.value, "([%w]+)$") or opt.value end
+		function refreshControl() control.Text = valueText(opt) .. "  ▾" end
 		control.Activated:Connect(function()
-			if #items == 0 then return end
-			local at = 0
-			for i, v in ipairs(items) do if v == opt.value then at = i end end
-			opt.value = items[at % #items + 1]
-			refresh()
-			optionChanged(opt)
+			openChoices(nameOf(opt), choices, opt.value, set, isColor)
+		end)
+	elseif numberSpec then
+		-- - [number] +
+		local minus = button(row, "-", BOX, BOX)
+		local plus = button(row, "+", BOX, BOX)
+		local box = realInstance.new("TextBox")
+		local mid = CW - 2 * BOX - 8
+		minus.Position = UDim2.new(1, -CW - 6, 0, (ROW - BOX) / 2)
+		box.Position = UDim2.new(1, -CW - 6 + BOX + 4, 0, (ROW - BOX) / 2)
+		plus.Position = UDim2.new(1, -BOX - 6, 0, (ROW - BOX) / 2)
+		box.Size = UDim2.new(0, mid, 0, BOX)
+		box.BackgroundColor3 = BUTTON
+		box.TextColor3 = Color3.new(1, 1, 1)
+		box.Font = FONT_PLAIN
+		box.TextSize = 12
+		box.ClearTextOnFocus = false
+		box.Parent = row
+		corner(box, 6)
+		stroke(box)
+		control = box
+		function refreshControl() box.Text = opt.value == NO_VALUE and "own" or opt.value end
+		local function nudge(dir)
+			local n = tonumber(opt.value) or tonumber(opt.default) or numberSpec.min or 0
+			n = n + dir * numberSpec.step
+			if numberSpec.min then n = math.max(numberSpec.min, n) end
+			if numberSpec.max then n = math.min(numberSpec.max, n) end
+			n = math.floor(n / numberSpec.step + 0.5) * numberSpec.step
+			local text = (numberSpec.step >= 1) and tostring(math.floor(n + 0.5)) or string.format("%.2f", n):gsub("0+$", ""):gsub("%.$", "")
+			set(text)
+		end
+		minus.Activated:Connect(function() nudge(-1) end)
+		plus.Activated:Connect(function() nudge(1) end)
+		box.FocusLost:Connect(function()
+			local text = trim(box.Text)
+			if text == "" or text == "own" then set(opt.default == NO_VALUE and NO_VALUE or opt.default) return end
+			if tonumber(text) then set(text) else refreshControl() status.Text = "type a number" end
 		end)
 	else
+		-- anything else: typed in
 		control = realInstance.new("TextBox")
-		control.Size = UDim2.new(0, math.min(140, W * 0.45), 0, BOX)
-		control.Position = UDim2.new(1, -math.min(140, W * 0.45) - 6, 0, (ROW - BOX) / 2)
+		control.Size = UDim2.new(0, CW, 0, BOX)
+		control.Position = UDim2.new(1, -CW - 6, 0, (ROW - BOX) / 2)
 		control.BackgroundColor3 = BUTTON
 		control.TextColor3 = Color3.new(1, 1, 1)
 		control.Font = FONT_PLAIN
@@ -1362,50 +1578,76 @@ local function optionRow(opt)
 		control.Parent = row
 		corner(control, 6)
 		stroke(control)
-		function refresh() control.Text = opt.value end
+		function refreshControl() control.Text = opt.value end
 		control.FocusLost:Connect(function()
 			local text = trim(control.Text)
-			if text == "" then text = "nil" end
-			if text == opt.value then refresh() return end
-			local okC = loadstring("return " .. text) ~= nil
-			if not okC then
-				status.Text = "not a Lua value: " .. text
-				refresh()
+			if text == "" then text = NO_VALUE end
+			if loadstring("return " .. text) == nil then
+				status.Text = "that isn't a value: " .. text
+				refreshControl()
 				return
 			end
-			opt.value = text
-			refresh()
-			optionChanged(opt)
+			set(text)
 		end)
 	end
+	local function refresh()
+		refreshControl()
+		local changed = opt.value ~= opt.default
+		name.TextColor3 = changed and GOLD or Color3.new(1, 1, 1)
+		reset.Visible = changed
+	end
+	local inner = refreshControl
+	refreshControl = function()
+		inner()
+		local changed = opt.value ~= opt.default
+		name.TextColor3 = changed and GOLD or Color3.new(1, 1, 1)
+		reset.Visible = changed
+	end
+	reset.Activated:Connect(function() set(opt.default) end)
 	refresh()
 	controls[opt] = refresh
-	if opt.help and opt.help ~= "" then
-		local help = label(row, opt.help, 11, Color3.fromRGB(180, 180, 180), FONT_PLAIN)
-		help.Position = UDim2.new(0, 6, 0, ROW - 2)
-		help.Size = UDim2.new(1, -12, 0, 0)
+
+	local helpText = (k and k.help) or ""
+	if opt.help and opt.help ~= "" and opt.help ~= helpText then
+		helpText = helpText ~= "" and (helpText .. " (Relegacy: " .. opt.help .. ")") or opt.help
+	end
+	if helpText ~= "" then
+		local help = label(row, helpText, 11, Color3.fromRGB(185, 185, 185), FONT_PLAIN)
+		help.Position = UDim2.new(0, 8, 0, ROW - 4)
+		help.Size = UDim2.new(1, -16, 0, 0)
 		help.AutomaticSize = Enum.AutomaticSize.Y
 		help.TextWrapped = true
 		help.TextYAlignment = Enum.TextYAlignment.Top
+		local p = realInstance.new("UIPadding")
+		p.PaddingBottom = UDim.new(0, 6)
+		p.Parent = help
 	end
 end
 
 local function buildList()
+	closePopup()
 	for _, c in ipairs(scroll:GetChildren()) do
 		if not c:IsA("UIListLayout") then c:Destroy() end
 	end
 	controls = {}
+	local hint = label(scroll, "Tap a setting to change it. Changes apply by themselves; gold = changed from Relegacy's own (↺ puts it back).",
+		11, Color3.fromRGB(200, 200, 200), FONT_PLAIN)
+	hint.LayoutOrder = nextOrder()
+	hint.Size = UDim2.new(1, -10, 0, 0)
+	hint.AutomaticSize = Enum.AutomaticSize.Y
+	hint.TextWrapped = true
 	local lastSection = nil
 	for _, opt in ipairs(OPTIONS) do
 		if opt.section ~= lastSection then
-			heading(opt.section)
+			heading(prettySection(opt.section))
 			lastSection = opt.section
 		end
 		optionRow(opt)
 	end
 	if #OPTIONS == 0 then
-		local l = label(scroll, "no options found in the model (it runs with its own settings)", 12,
+		local l = label(scroll, "no settings found in Relegacy (it runs with its own)", 12,
 			Color3.fromRGB(200, 200, 200), FONT_PLAIN)
+		l.LayoutOrder = nextOrder()
 		l.Size = UDim2.new(1, -10, 0, 30)
 		l.TextWrapped = true
 	end
@@ -1414,11 +1656,11 @@ end
 function onRunState()
 	local run = Env.__RelegacyRun
 	if enabled and run and run.alive and run.started then
-		status.Text = "on: running with " .. #OPTIONS .. " options as shown"
+		status.Text = "Relegacy is on"
 	elseif enabled then
 		status.Text = "starting..."
 	else
-		status.Text = "off"
+		status.Text = "Relegacy is off: tap \"turn on\""
 	end
 end
 
@@ -1450,7 +1692,9 @@ defaultsBtn.Activated:Connect(function()
 		end
 	end
 	savedChoices.values = {}
-	if changed then optionChanged({ key = "every option", value = "the model's own" }) else saveChoices() end
+	saveChoices()
+	if changed and enabled then restartSoon() end
+	status.Text = changed and "every setting back to Relegacy's own" or "nothing was changed"
 end)
 notesBtn.Activated:Connect(function()
 	notesFrame.Visible = not notesFrame.Visible
@@ -1490,7 +1734,7 @@ realTask.spawn(function()
 	if unread > 0 and scripts == 0 then
 		status.Text = "its scripts couldn't be read (no decompile): it runs with its own settings"
 	else
-		status.Text = #OPTIONS .. " options read from the model: press off to turn it on"
+		status.Text = #OPTIONS .. " settings found: tap \"turn on\" to start it"
 	end
 	if savedChoices.enabled then
 		enabled = true
