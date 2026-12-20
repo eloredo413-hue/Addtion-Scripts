@@ -4298,10 +4298,6 @@ task.spawn(function()
 		actions.applyEvenOlderMoon, actions.restoreEvenOlderMoon = remoteOption(
 			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Even%20Older%20Moon.lua",
 			"ClassicDayMoonCleanup", "isEvenOlderMoonEnabled", "Even Older Moon")
-		-- Relegacy (LuaW1z's model from the Creator Store, loaded and run by Relegacy.lua)
-		actions.applyRelegacy, actions.restoreRelegacy = remoteOption(
-			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Relegacy.lua",
-			"__RelegacyCleanup", "isRelegacyEnabled", "Relegacy")
 	end
 
 	------------------------------------------------------------
@@ -6046,7 +6042,7 @@ task.spawn(function()
 		helpName      = "RelegacyDropdownHelpButton",
 		label         = "relegacy",
 		yPos          = startY + 8 * ROW_HEIGHT,
-		helpText      = "Relegacy by LuaW1z, the old-Roblox look from the Creator Store, loaded from Roblox and run on your screen. The box turns it on (it needs an executor that can load models, GetObjects); the arrow opens its settings, in the sections of its own settings and its video's lighting. Lighting settings change at once; Relegacy's own (technology, outlines, studs) count from the next time it starts. Untick to put the lighting back and take its outlines away; colours it changed on parts stay until you rejoin.",
+		helpText      = "Relegacy by LuaW1z, the old-Roblox look from the Creator Store, loaded from Roblox and run on your screen. The box turns it on (it needs an executor that can load models, GetObjects); the arrow opens its settings, in the sections of its own settings and its video's lighting. Every setting counts at once (Relegacy's own, technology, outlines and studs, restart it with the change). Untick to turn it fully off: it is stopped, what it made is taken away, and the parts' colours, the lighting and the technology are put back.",
 		toggle = {
 			containerName = "RelegacyContainer",
 			checkboxName  = "RelegacyCheckbox",
@@ -6069,7 +6065,7 @@ task.spawn(function()
 				exclusiveWith = { "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" },
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacyGroupOff("isRelegacyVoxelEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
-				helpText      = "Mimics Voxel, known for its shiny look (2013 - 2019). One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Mimics Voxel, known for its shiny look (2013 - 2019). One of the four is always on. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyShadowMapContainer",
@@ -6081,7 +6077,7 @@ task.spawn(function()
 				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" },
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacyGroupOff("isRelegacyShadowMapEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
-				helpText      = "Mimics ShadowMap, introduced in 2018 (2018 - 2019). One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Mimics ShadowMap, introduced in 2018 (2018 - 2019). One of the four is always on. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyCompatContainer",
@@ -6093,7 +6089,7 @@ task.spawn(function()
 				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyLegacyTechEnabled" },
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacyGroupOff("isRelegacyCompatEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
-				helpText      = "Mimics Compatibility (2019 - 2024), Roblox's approximation of Legacy. One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Mimics Compatibility (2019 - 2024), Roblox's approximation of Legacy. One of the four is always on. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyLegacyTechContainer",
@@ -6105,7 +6101,7 @@ task.spawn(function()
 				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled" },
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacyGroupOff("isRelegacyLegacyTechEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
-				helpText      = "Mimics Legacy, the original lighting. As Relegacy's notes say, brightness may need setting yourself with this one. One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Mimics Legacy, the original lighting. As Relegacy's notes say, brightness may need setting yourself with this one. One of the four is always on. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{ heading = "outlines" },
 			{
@@ -6117,7 +6113,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "The actual outline on parts (Relegacy's Highlights). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "The actual outline on parts (Relegacy's Highlights). Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyDiscolorContainer",
@@ -6128,7 +6124,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "Discolors parts just like Lighting.Outlines did (Relegacy's Discoloring). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Discolors parts just like Lighting.Outlines did (Relegacy's Discoloring). Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyBlackOutlinesContainer",
@@ -6139,7 +6135,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "The outline color set to black (Relegacy's Color); unticked, its own default. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "The outline color set to black (Relegacy's Color); unticked, its own default. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{ heading = "surfaces (studs)" },
 			{
@@ -6152,7 +6148,7 @@ task.spawn(function()
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
 				exclusiveWith = { "isRelegacy2017StudsEnabled" },
-				helpText      = "Studs as they existed during 2013 - 2016, with an R icon. Not with 2017; neither ticked: no studs added. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Studs as they existed during 2013 - 2016, with an R icon. Not with 2017; neither ticked: no studs added. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "Relegacy2017StudsContainer",
@@ -6164,7 +6160,7 @@ task.spawn(function()
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
 				exclusiveWith = { "isRelegacy2013StudsEnabled" },
-				helpText      = "Studs as they existed briefly in 2017, with the square cheez-its icon. Not with 2013; neither ticked: no studs added. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Studs as they existed briefly in 2017, with the square cheez-its icon. Not with 2013; neither ticked: no studs added. Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{
 				containerName = "RelegacyAllMatsContainer",
@@ -6175,7 +6171,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "Applies surfaces regardless of material, like clients before 2019 (Relegacy's Materials). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				helpText      = "Applies surfaces regardless of material, like clients before 2019 (Relegacy's Materials). Relegacy's own setting: changing it restarts Relegacy with it at once."
 			},
 			{ heading = "lighting (the video)" },
 			{
