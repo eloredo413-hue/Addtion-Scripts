@@ -986,6 +986,7 @@ local function startModel(run, pristine)
 		holder.Parent = home
 		for _, s in ipairs(mains) do pcall(function() s.Enabled = true end) end
 		run.started = true
+		run.asIs = true
 		print("[Relegacy] started " .. mains[1].Name .. " as it is (its source can't be read here, so the options can't be put in)")
 		if onRunState then onRunState() end
 		return
@@ -995,7 +996,11 @@ local function startModel(run, pristine)
 		realTask.spawn(function()
 			run.threads[coroutine.running()] = true
 			local okRun, err = runChunk(run, s)
-			if not okRun and run.alive then warn("[Relegacy] " .. s.Name .. ": " .. tostring(err)) end
+			if not okRun and run.alive then
+				run.lastError = tostring(err)
+				warn("[Relegacy] " .. s.Name .. ": " .. tostring(err))
+				if onRunState then onRunState() end
+			end
 		end)
 	end
 	run.started = true
@@ -1007,13 +1012,14 @@ end
 ----------------------------------------------------------------------------------------------------
 -- YOUR CHOICES (RelegacyOptions.json)
 ----------------------------------------------------------------------------------------------------
-local savedChoices = { enabled = false, values = {} }
+local savedChoices = { enabled = false, values = {}, lighting = {} }
 pcall(function()
 	if isfile and readfile and isfile(SAVE_FILE) then
 		local data = HttpService:JSONDecode(readfile(SAVE_FILE))
 		if type(data) == "table" then
 			savedChoices.enabled = data.enabled == true
 			if type(data.values) == "table" then savedChoices.values = data.values end
+			if type(data.lighting) == "table" then savedChoices.lighting = data.lighting end
 		end
 	end
 end)
@@ -1042,6 +1048,114 @@ local pristineModel = nil
 local currentRun = nil
 local restartToken = 0
 
+----------------------------------------------------------------------------------------------------
+-- THE VIDEO'S LIGHTING: what Lighting was set to in Relegacy's video (Relegacy itself doesn't set it: its notes say
+-- the brightness is yours to set). Each part can be switched off; all on = as in the video. Kept that way while it's
+-- on (a game script changing it back is undone), put back when it's turned off.
+----------------------------------------------------------------------------------------------------
+local VIDEO_LIGHT = {
+	{ key = "Lighting", label = "Lighting values", help = "Ambient 70, OutdoorAmbient 70, Brightness 3, no ColorShift, EnvironmentDiffuse / Specular 0, GlobalShadows on, ExposureCompensation 0; the game's Atmosphere, Bloom, SunRays and DepthOfField set aside." },
+	{ key = "Fog", label = "No fog", help = "FogStart / FogEnd inf, FogColor 192." },
+	{ key = "Time", label = "10:30 in the morning", help = "ClockTime 10.5, GeographicLatitude 0, kept there." },
+	{ key = "Sky", label = "Classic sky", help = "Roblox's classic sky (the game's own sky set aside)." },
+	{ key = "Bloom", label = "Bloom", help = "A Bloom effect, as Roblox makes it." },
+	{ key = "SunRays", label = "SunRays", help = "A SunRays effect, as Roblox makes it." },
+	{ key = "DepthOfField", label = "DepthOfField", help = "A DepthOfField effect, as Roblox makes it (far things a little blurred)." },
+	{ key = "Tonemapper", label = "Retro tonemapper", help = "A ColorGradingEffect with the Retro tonemapper." },
+}
+local function lightOn(key)
+	local v = savedChoices.lighting[key]
+	if v == nil then return true end
+	return v == true
+end
+local lightSaved, lightConns, lightAdded, lightAside = {}, {}, {}, {}
+local lightValues = {}
+local function setLight(prop, value)
+	local ok, old = pcall(function() return Lighting[prop] end)
+	if not ok then return end
+	if lightSaved[prop] == nil then lightSaved[prop] = { old } end
+	lightValues[prop] = value
+	write(Lighting, prop, value)
+	table.insert(lightConns, Lighting:GetPropertyChangedSignal(prop):Connect(function()
+		local want = lightValues[prop]
+		if want ~= nil and Lighting[prop] ~= want then write(Lighting, prop, want) end
+	end))
+end
+local function lightAsideObj(v)
+	table.insert(lightAside, { v, v.Parent })
+	pcall(function() v.Parent = nil end)
+end
+local function lightAdd(className, name, setup)
+	pcall(function()
+		local e = realInstance.new(className)
+		e.Name = name
+		if setup then setup(e) end
+		table.insert(lightAdded, e)
+		e.Parent = Lighting
+	end)
+end
+local function cleanupVideoLighting()
+	for _, c in ipairs(lightConns) do pcall(function() c:Disconnect() end) end
+	lightConns = {}
+	lightValues = {}
+	for prop, box in pairs(lightSaved) do write(Lighting, prop, box[1]) end
+	lightSaved = {}
+	for _, e in ipairs(lightAdded) do pcall(function() e:Destroy() end) end
+	lightAdded = {}
+	for _, pair in ipairs(lightAside) do pcall(function() pair[1].Parent = pair[2] end) end
+	lightAside = {}
+end
+local function applyVideoLighting()
+	cleanupVideoLighting()
+	if lightOn("Lighting") then
+		setLight("Ambient", Color3.fromRGB(70, 70, 70))
+		setLight("OutdoorAmbient", Color3.fromRGB(70, 70, 70))
+		setLight("Brightness", 3)
+		setLight("ColorShift_Bottom", Color3.new(0, 0, 0))
+		setLight("ColorShift_Top", Color3.new(0, 0, 0))
+		setLight("EnvironmentDiffuseScale", 0)
+		setLight("EnvironmentSpecularScale", 0)
+		setLight("GlobalShadows", true)
+		setLight("ExposureCompensation", 0)
+		for _, v in ipairs(Lighting:GetChildren()) do
+			if v:IsA("Atmosphere") or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") or v:IsA("BloomEffect")
+				or v:IsA("ColorCorrectionEffect") then
+				lightAsideObj(v)
+			end
+		end
+	end
+	if lightOn("Fog") then
+		setLight("FogEnd", math.huge)
+		setLight("FogStart", math.huge)
+		setLight("FogColor", Color3.fromRGB(192, 192, 192))
+	end
+	if lightOn("Time") then
+		setLight("ClockTime", 10.5)
+		setLight("GeographicLatitude", 0)
+	end
+	if lightOn("Sky") then
+		for _, v in ipairs(Lighting:GetChildren()) do
+			if v:IsA("Sky") then lightAsideObj(v) end
+		end
+		lightAdd("Sky", "RelegacySky", function(sky)
+			local side = "rbxassetid://6444884337"
+			sky.SkyboxBk, sky.SkyboxFt, sky.SkyboxLf, sky.SkyboxRt = side, side, side, side
+			sky.SkyboxDn = "rbxassetid://6444884785"
+			sky.SkyboxUp = "rbxassetid://6412503613"
+			sky.MoonTextureId = "rbxassetid://6444320592"
+			sky.SunTextureId = "rbxassetid://6196665106"
+		end)
+	end
+	if lightOn("Bloom") then lightAdd("BloomEffect", "RelegacyBloom") end
+	if lightOn("SunRays") then lightAdd("SunRaysEffect", "RelegacySunRays") end
+	if lightOn("DepthOfField") then lightAdd("DepthOfFieldEffect", "RelegacyDepthOfField") end
+	if lightOn("Tonemapper") then
+		lightAdd("ColorGradingEffect", "RelegacyColorGrading", function(g)
+			pcall(function() g.TonemapperPreset = Enum.TonemapperPreset.Retro end)
+		end)
+	end
+end
+
 local function stopCurrent(why)
 	local list = {}
 	for _, r in pairs(Env.__RelegacyRuns) do table.insert(list, r) end
@@ -1054,6 +1168,7 @@ local function startCurrent()
 	local waited = 0
 	while (Env.__RelegacyStopping or 0) > 0 and waited < 10 do waited = waited + realTask.wait() end
 	if not enabled then return end
+	applyVideoLighting()
 	currentRun = newRun()
 	Env.__RelegacyRun = currentRun
 	realTask.spawn(startModel, currentRun, pristineModel)
@@ -1072,6 +1187,7 @@ Env.__RelegacyStop = function()
 	enabled = false
 	restartToken = restartToken + 1
 	stopCurrent("turned off")
+	cleanupVideoLighting()
 end
 
 ----------------------------------------------------------------------------------------------------
@@ -1216,7 +1332,10 @@ notesFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
 notesFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
 notesFrame.Visible = false
 notesFrame.Parent = panel
+local saveCodeBtn = button(notesFrame, "save Relegacy's code (to send)", 230, touch and 32 or 26)
+saveCodeBtn.Position = UDim2.new(0, 4, 0, 4)
 local notesText = label(notesFrame, "", 12, Color3.fromRGB(220, 220, 220), FONT_PLAIN)
+notesText.Position = UDim2.new(0, 4, 0, (touch and 32 or 26) + 12)
 notesText.Size = UDim2.new(1, -10, 0, 0)
 notesText.AutomaticSize = Enum.AutomaticSize.Y
 notesText.TextWrapped = true
@@ -1317,10 +1436,8 @@ end
 local function prettySection(section)
 	local parts = string.split and string.split(section, ".") or {}
 	if not string.split then for p in string.gmatch(section, "[^%.]+") do table.insert(parts, p) end end
-	if #parts > 1 then table.remove(parts, 1) return pretty(table.concat(parts, " - ")) end
-	local s = string.lower(section)
-	if s == "settings" or s == "config" or s == "configuration" or s == "relegacy" then return "general" end
-	return pretty(section)
+	if #parts > 1 then table.remove(parts, 1) return table.concat(parts, " - ") end
+	return section
 end
 
 local function heading(text)
@@ -1342,9 +1459,9 @@ local function heading(text)
 	ln.Parent = f
 end
 
+-- (the names are Relegacy's own, as in its video; what they mean is written under them)
 local function nameOf(opt)
-	local k = KNOWN[string.lower(opt.key)]
-	return (k and k.label) or pretty(opt.key)
+	return opt.key
 end
 local function valueText(opt, v)
 	v = v or opt.value
@@ -1430,6 +1547,13 @@ local function choicesFor(opt)
 end
 
 local function optionChanged(opt)
+	if opt.light then
+		savedChoices.lighting[opt.light] = opt.value == "true"
+		saveChoices()
+		if enabled then applyVideoLighting() end
+		status.Text = opt.key .. ": " .. (opt.value == "true" and "on" or "off")
+		return
+	end
 	saveChoices()
 	if enabled then
 		status.Text = nameOf(opt) .. ": " .. valueText(opt) .. " (applying...)"
@@ -1713,6 +1837,7 @@ local function optionRow(opt)
 	controls[opt] = refresh
 
 	local helpText = (k and k.help) or ""
+	if k and k.label then helpText = k.label .. ": " .. helpText end
 	-- (the explanation goes above the tick boxes when there are some: moved down after them otherwise)
 	if opt.help and opt.help ~= "" and opt.help ~= helpText then
 		helpText = helpText ~= "" and (helpText .. " (Relegacy: " .. opt.help .. ")") or opt.help
@@ -1742,6 +1867,22 @@ local function buildList()
 	hint.Size = UDim2.new(1, -10, 0, 0)
 	hint.AutomaticSize = Enum.AutomaticSize.Y
 	hint.TextWrapped = true
+	-- (the settings of the video Relegacy's copy doesn't have: said, so it's clear why they aren't here)
+	local VIDEO_KEYS = { "Highlights", "Discoloring", "Color", "Transparency", "Year", "Materials" }
+	local missing = {}
+	for _, key in ipairs(VIDEO_KEYS) do
+		local have = false
+		for _, opt in ipairs(OPTIONS) do if opt.key == key then have = true end end
+		if not have then table.insert(missing, key) end
+	end
+	if #missing > 0 and #OPTIONS > 0 then
+		local m = label(scroll, "Not in this copy of Relegacy (so not shown): " .. table.concat(missing, ", ")
+			.. ". Tap info, then \"save Relegacy's code\", and send the file so they can be added.", 11, GOLD, FONT_PLAIN)
+		m.LayoutOrder = nextOrder()
+		m.Size = UDim2.new(1, -10, 0, 0)
+		m.AutomaticSize = Enum.AutomaticSize.Y
+		m.TextWrapped = true
+	end
 	local lastSection = nil
 	for _, opt in ipairs(OPTIONS) do
 		if opt.section ~= lastSection then
@@ -1749,6 +1890,13 @@ local function buildList()
 			lastSection = opt.section
 		end
 		optionRow(opt)
+	end
+	-- the video's lighting: switches, changed at once
+	heading("Lighting (as in the video)")
+	for _, item in ipairs(VIDEO_LIGHT) do
+		local lopt = { key = item.label, value = lightOn(item.key) and "true" or "false", kind = "bool", help = item.help, light = item.key }
+		lopt.default = "true"
+		optionRow(lopt)
 	end
 	if #OPTIONS == 0 then
 		local l = label(scroll, "no settings found in Relegacy (it runs with its own)", 12,
@@ -1761,8 +1909,14 @@ end
 
 function onRunState()
 	local run = Env.__RelegacyRun
-	if enabled and run and run.alive and run.started then
-		status.Text = "Relegacy is on"
+	if enabled and run and run.lastError then
+		status.Text = "Relegacy's script stopped with an error: " .. run.lastError
+	elseif enabled and run and run.asIs then
+		status.Text = "on, with Relegacy's own settings (this executor can't read its code, so yours can't be put in)"
+	elseif enabled and run and run.alive and run.started then
+		local n = 0
+		for _, opt in ipairs(OPTIONS) do if opt.value ~= opt.default then n = n + 1 end end
+		status.Text = "Relegacy is on" .. (n > 0 and (" with " .. n .. " of your settings put in") or "")
 	elseif enabled then
 		status.Text = "starting..."
 	else
@@ -1784,6 +1938,7 @@ onBtn.Activated:Connect(function()
 		status.Text = "turning off: putting everything back..."
 		realTask.spawn(function()
 			stopCurrent("turned off")
+			cleanupVideoLighting()
 			onRunState()
 		end)
 	end
@@ -1801,6 +1956,22 @@ defaultsBtn.Activated:Connect(function()
 	saveChoices()
 	if changed and enabled then restartSoon() end
 	status.Text = changed and "every setting back to Relegacy's own" or "nothing was changed"
+end)
+saveCodeBtn.Activated:Connect(function()
+	if not pristineModel then return end
+	local parts = {}
+	for _, d in ipairs(pristineModel:GetDescendants()) do
+		if d:IsA("LuaSourceContainer") then
+			local src = sourceOfPristine(d)
+			table.insert(parts, "-- ===== " .. d.ClassName .. " " .. d:GetFullName() .. " =====\n" .. (src or "-- (couldn't be read)"))
+		end
+	end
+	local text = table.concat(parts, "\n\n")
+	local saved, copied = false, false
+	if writefile then saved = pcall(writefile, "Relegacy code.txt", text) end
+	if setclipboard then copied = pcall(setclipboard, text) end
+	status.Text = (saved and "saved to Relegacy code.txt in your executor's workspace folder" or "couldn't save a file")
+		.. (copied and " and copied" or "")
 end)
 notesBtn.Activated:Connect(function()
 	notesFrame.Visible = not notesFrame.Visible
