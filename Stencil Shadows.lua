@@ -2497,7 +2497,13 @@ do
 				end
 				return Shapes.fromPoints("h" .. probe.key, probe.pts, sz, ZERO, false)
 			end
-			return Shapes.roundedBlock(size, BODY_ROUNDING[name] or 0.35)
+			-- (Addtion-Scripts) a package mesh that traces as a box (the sharp R6 look's meshes: no bevel, plain
+			-- blocks), one not traced yet, or one that can't be traced: the limb's own block. The rounded stand-in
+			-- turned every limb of a sharp-looking player into an oval on the ground
+			state.charMesh = nil
+			state.shadeKind = "box"
+			state.polyReceive = true
+			return Shapes.box(size)
 		end
 		return nil
 	end
