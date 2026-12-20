@@ -196,16 +196,6 @@ table.clear(live)
 -- replace the previous run
 ----------------------------------------------------------------------------------------------------
 local genv = (getgenv and getgenv()) or _G
--- (Addtion-Scripts) what was read from "this server" is only kept on this server: an executor that keeps getgenv()
--- across a teleport brought the last game's lighting along (Clone Tycoon's orange in every game afterwards, the user)
-do
-	local here = tostring(game.PlaceId) .. "|" .. tostring(game.JobId)
-	if genv.__LegacyLightingServer ~= here then
-		genv.__LegacyLightingServer = here
-		genv.__LegacyLightingGameValues = nil
-		genv.__LegacyLightingDivisor = nil
-	end
-end
 -- (Addtion-Scripts) the previous run's hand-over stop (the colours stay darkened for this run). An older copy
 -- of the script only has LegacyLightingStop.
 if type(genv.__LegacyLightingReplace) == "function" then
@@ -321,12 +311,11 @@ local function hueOf(c, strength)
 	strength = strength or colourStrength()
 	if typeof(c) ~= "Color3" or strength <= 0 then return Color3.new(1, 1, 1) end
 	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
-	if L < 0.06 then return Color3.new(1, 1, 1) end -- (too dark to have a colour worth keeping)
+	if L < 0.02 then return Color3.new(1, 1, 1) end
 	local r, g, b = c.R / L, c.G / L, c.B / L
 	local top = math.max(r, g, b)
 	if top > 2 then r, g, b = r * 2 / top, g * 2 / top, b * 2 / top end
-	-- (Addtion-Scripts) only a clearly coloured light is kept: a slightly warm or cool grey (most games) is plain grey
-	if math.max(math.abs(r - 1), math.abs(g - 1), math.abs(b - 1)) < 0.15 then return Color3.new(1, 1, 1) end
+	if math.max(math.abs(r - 1), math.abs(g - 1), math.abs(b - 1)) < 0.04 then return Color3.new(1, 1, 1) end
 	return Color3.new(1 + (r - 1) * strength, 1 + (g - 1) * strength, 1 + (b - 1) * strength)
 end
 local function mulColour(a, b)
@@ -1509,9 +1498,9 @@ local function gameTint()
 	for e, rec in pairs(gameEffects) do
 		if rec.Tint and rec.Enabled ~= false and e.Parent then
 			tint = mulColour(tint, lerpColour(Color3.new(1, 1, 1), rec.Tint, strength))
+		elseif rec.HazeColour and e.Parent and (rec.Density or 0) > 0.2 then
+			tint = mulColour(tint, lerpColour(Color3.new(1, 1, 1), hueOf(rec.HazeColour, 1), math.min(0.3, rec.Density * 0.4) * strength))
 		end
-		-- (Addtion-Scripts) the haze's colour is no longer a tint: Roblox's default Atmosphere is orange (199, 170, 107),
-		-- so nearly every game came out warm, as if it had Clone Tycoon's lighting (the user)
 	end
 	return Color3.new(math.clamp(tint.R, 0, 1), math.clamp(tint.G, 0, 1), math.clamp(tint.B, 0, 1))
 end

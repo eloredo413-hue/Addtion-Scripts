@@ -127,9 +127,7 @@ local CONFIG = {
 	UseMoon = true,
 	MinLightElevation = 1.5,              -- degrees; sun AND moon lower than this = no shadows
 	MinShadowElevation = 8,               -- degrees; a lower light is raised to this angle
-	LightUpdateAngle = 1.5,               -- degrees the light must move before map shadows rebuild
-	                                      -- (Addtion-Scripts: was 0.6; a day / night cycle rebuilt the whole
-	                                      -- map's shadows every few seconds, a stutter each time)
+	LightUpdateAngle = 0.6,               -- degrees the light must move before map shadows rebuild
 	LoadingLightAngle = 25,               -- ...while the map first loads (a day/night cycle's sun
 	                                      -- used to keep it from ever finishing)
 	RebuildLightAngle = 8,                -- ...while a rebuild after that is still going
@@ -189,13 +187,13 @@ local CONFIG = {
 	                                      -- shadows on them, round shadows have fewer sides
 	FrameBudget = 4.2,                    -- milliseconds of work per frame
 	MobileFrameBudget = 2.5,              -- the same on phones and tablets (they have less to spare)
-	LoadingBudget = 18,                   -- milliseconds per frame until the first load is complete (up
-	                                      -- to 2.5 times this while the game runs smoothly)
-	MobileLoadingBudget = 13,             -- the same on phones (both shrink back toward the normal
+	LoadingBudget = 9,                    -- milliseconds per frame until the first load is complete (up
+	                                      -- to twice this while the game runs smoothly)
+	MobileLoadingBudget = 6,              -- the same on phones (both shrink back toward the normal
 	                                      -- budget when the game drops below ~48 / ~21 fps)
 	HideBuriedFaces = true,               -- no shadows on faces lying flat against other blocks
 	                                      -- (wall ends, the top of a block under another)
-	RegisterPerFrame = 10000,             -- instances scanned per frame at startup (also time-limited)
+	RegisterPerFrame = 4000,              -- instances scanned per frame at startup (also time-limited)
 	PollPerFrame = 250,                   -- resting unanchored parts checked for movement per frame
 
 	-- Roblox's own shadows ----------------------------------------------------------------------
@@ -238,8 +236,6 @@ local CONFIG = {
 	BakedLightAngle = 1.5,                -- ...within this many degrees
 	ExportBothSides = true,               -- ExportObj writes each triangle facing both ways
 }
--- (Addtion-Scripts) a moving shadow not redrawn for this long (seconds) is hidden rather than shown where it was
-local STALE_SHADOW_TIME = 0.25
 
 -- Settings given before it starts, for a copy loaded from a link that can't be edited:
 -- _G.StencilShadowsConfig = {Edition = 2013, DynamicShadows = true} (or in getgenv()).
@@ -2497,13 +2493,7 @@ do
 				end
 				return Shapes.fromPoints("h" .. probe.key, probe.pts, sz, ZERO, false)
 			end
-			-- (Addtion-Scripts) a package mesh that traces as a box (the sharp R6 look's meshes: no bevel, plain
-			-- blocks), one not traced yet, or one that can't be traced: the limb's own block. The rounded stand-in
-			-- turned every limb of a sharp-looking player into an oval on the ground
-			state.charMesh = nil
-			state.shadeKind = "box"
-			state.polyReceive = true
-			return Shapes.box(size)
+			return Shapes.roundedBlock(size, BODY_ROUNDING[name] or 0.35)
 		end
 		return nil
 	end
@@ -7044,18 +7034,13 @@ do
 								end
 							end
 						else
-							-- (Addtion-Scripts) grown by g on every side, each side by itself: scaled as a whole by
-							-- its thinnest side, a thin package or bevelled part grew far past the body along its long
-							-- sides and stuck out of it (the user)
-							local sx, sy, sz = max(size.X, 0.05), max(size.Y, 0.05), max(size.Z, 0.05)
-							scale = V3((sx + 2 * g) / sx, (sy + 2 * g) / sy, (sz + 2 * g) / sz)
+							local small = max(min(size.X, size.Y, size.Z), 0.2)
+							scale = 1 + 2 * g / small
 							size += V3(g * 2, g * 2, g * 2)
 						end
 					else
 						local toLight = st.classicHead and headLightDir(cf) or Light.dir
-						-- (Addtion-Scripts) a mesh (a package limb, a bevelled body) moved only part of the way:
-						-- moved the whole way its dark side showed as a dark rim past the body's edge
-						cf += toLight * -(st.classicHead and g or g * 0.5)
+						cf += toLight * -g
 					end
 					if copy.Size ~= size then
 						copy.Size = size
@@ -8715,76 +8700,41 @@ do
 	end
 	Diagnostics.commas = commas
 
-	-- The loading counter, in the look of Bloxy's menus (Hammer stuff): a dark rounded panel with a grey edge, a gold
-	-- "stencil shadows" heading with its line, Arial Bold, and a green bar like an option that is on. It shows how far
-	-- loading has got, how many parts are done and about how long is left, with a hide button, on the right of the
-	-- screen (above the jump button on phones). When everything is built it says the shadows are ready (the bar full
-	-- and bright), then slides away.
-	local counter = {gui = nil, last = -1, best = -1, bestAt = 0, dismissed = false, startAt = nil, startShare = 0}
+	-- The loading counter: a box like Roblox's own notifications, on the right of the screen (above
+	-- the jump button on phones) - "Loading shadows... 63%", how many parts are done, a bar, and a
+	-- Hide button - while the map loads. It slides away once everything is built, or when hidden.
+	local counter = {gui = nil, last = -1, best = -1, bestAt = 0, dismissed = false}
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local SHOWN = touch and UDim2.new(1, -16, 1, -190) or UDim2.new(1, -16, 1, -16)
-	local AWAY = touch and UDim2.new(1, 320, 1, -190) or UDim2.new(1, 320, 1, -16)
-	local GOLD = Color3.fromRGB(255, 220, 120)
-	local WHITE = Color3.fromRGB(255, 255, 255)
-	local GREY_TEXT = Color3.fromRGB(200, 200, 200)
-	local EDGE = Color3.fromRGB(160, 160, 160)
-	local GREEN = Color3.fromRGB(30, 140, 30)
-	local GREEN_EDGE = Color3.fromRGB(80, 220, 80)
-	local BOLD = nil
-	pcall(function()
-		BOLD = Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
-	end)
+	local AWAY = touch and UDim2.new(1, 300, 1, -190) or UDim2.new(1, 300, 1, -16)
 
-	local function tween(obj, time, props, done)
+	local function slide(box, to, done)
 		local ok = pcall(function()
-			local t = game:GetService("TweenService"):Create(obj,
-				TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
+			local tween = game:GetService("TweenService"):Create(box,
+				TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = to})
 			if done then
-				t.Completed:Connect(done)
+				tween.Completed:Connect(done)
 			end
-			t:Play()
+			tween:Play()
 		end)
 		if not ok then
-			for k, v in pairs(props) do
-				pcall(function() obj[k] = v end)
-			end
+			box.Position = to
 			if done then
 				done()
 			end
 		end
 	end
-	local function slide(box, to, done)
-		tween(box, 0.35, {Position = to}, done)
-	end
 
-	local function corner(parent, r)
-		local c = Instance.new("UICorner")
-		c.CornerRadius = UDim.new(0, r)
-		c.Parent = parent
-		return c
-	end
-	local function stroke(parent, color, thick)
-		local st = Instance.new("UIStroke")
-		st.Color = color
-		st.Thickness = thick
-		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-		st.Parent = parent
-		return st
-	end
-	local function text(parent, name, x, y, w, size, color, align)
+	local function text(parent, name, y, size, font, color)
 		local l = Instance.new("TextLabel")
 		l.Name = name
 		l.BackgroundTransparency = 1
-		l.Position = UDim2.fromOffset(x, y)
-		l.Size = UDim2.new(w, w == 1 and -(x + 12) or 0, 0, size + 4)
-		if BOLD then
-			l.FontFace = BOLD
-		else
-			l.Font = Enum.Font.ArialBold
-		end
+		l.Position = UDim2.fromOffset(12, y)
+		l.Size = UDim2.new(1, -24, 0, size + 4)
+		l.Font = font
 		l.TextSize = size
 		l.TextColor3 = color
-		l.TextXAlignment = align or Enum.TextXAlignment.Left
+		l.TextXAlignment = Enum.TextXAlignment.Left
 		l.TextTruncate = Enum.TextTruncate.AtEnd
 		l.Text = ""
 		l.Parent = parent
@@ -8807,114 +8757,73 @@ do
 		gui.Name = "StencilShadowsLoading"
 		gui.ResetOnSpawn = false
 		gui.DisplayOrder = 999
-		gui.IgnoreGuiInset = false
 		local box = Instance.new("Frame")
 		box.Name = "Counter"
 		box.AnchorPoint = Vector2.new(1, 1)
 		box.Position = AWAY
-		box.Size = UDim2.fromOffset(270, 124)
-		box.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-		box.BackgroundTransparency = 0.35
+		box.Size = UDim2.fromOffset(260, 112)
+		box.BackgroundColor3 = Color3.fromRGB(28, 30, 33)
+		box.BackgroundTransparency = 0.15
 		box.BorderSizePixel = 0
 		box.Parent = gui
-		corner(box, 6)
-		stroke(box, EDGE, 1.5)
-		-- the heading, as Hammer's category headings: gold, with a gold line under it
-		local title = text(box, "Title", 12, 8, 1, 16, GOLD)
-		title.Text = "stencil shadows"
-		local line = Instance.new("Frame")
-		line.Name = "Line"
-		line.Position = UDim2.fromOffset(12, 29)
-		line.Size = UDim2.new(1, -24, 0, 1)
-		line.BackgroundColor3 = GOLD
-		line.BackgroundTransparency = 0.5
-		line.BorderSizePixel = 0
-		line.Parent = box
-		counter.line = text(box, "Text", 12, 35, 1, 14, WHITE)
-		counter.pct = text(box, "Percent", 0, 35, 0, 14, WHITE, Enum.TextXAlignment.Right)
-		counter.pct.AnchorPoint = Vector2.new(1, 0)
-		counter.pct.Position = UDim2.new(1, -12, 0, 35)
-		counter.pct.Size = UDim2.fromOffset(60, 18)
-		counter.detail = text(box, "Detail", 12, 53, 1, 12, GREY_TEXT)
-		-- the bar: a grey track and a green fill, like an option that is on
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(0, 10)
+		corner.Parent = box
+		local white, grey = Color3.new(1, 1, 1), Color3.fromRGB(190, 192, 196)
+		counter.title = text(box, "Title", 9, 15, Enum.Font.GothamBold, white)
+		counter.title.Text = "Stencil Shadows"
+		counter.line = text(box, "Text", 29, 13, Enum.Font.Gotham, white)
+		counter.detail = text(box, "Detail", 46, 11, Enum.Font.Gotham, grey)
 		local track = Instance.new("Frame")
 		track.Name = "Track"
-		track.Position = UDim2.fromOffset(12, 73)
-		track.Size = UDim2.new(1, -24, 0, 8)
-		track.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
-		track.BackgroundTransparency = 0.2
+		track.Position = UDim2.fromOffset(12, 65)
+		track.Size = UDim2.new(1, -24, 0, 4)
+		track.BackgroundColor3 = Color3.new(1, 1, 1)
+		track.BackgroundTransparency = 0.82
 		track.BorderSizePixel = 0
-		track.ClipsDescendants = true
 		track.Parent = box
-		corner(track, 4)
-		counter.trackStroke = stroke(track, EDGE, 1)
 		local bar = Instance.new("Frame")
 		bar.Name = "Bar"
 		bar.Size = UDim2.fromScale(0, 1)
-		bar.BackgroundColor3 = GREEN
+		bar.BackgroundColor3 = Color3.fromRGB(255, 214, 89)
 		bar.BorderSizePixel = 0
 		bar.Parent = track
-		corner(bar, 4)
 		counter.bar = bar
-		-- hide, as Hammer's buttons
 		local hide = Instance.new("TextButton")
 		hide.Name = "Hide"
-		hide.Position = UDim2.fromOffset(12, 89)
+		hide.Position = UDim2.fromOffset(12, 77)
 		hide.Size = UDim2.new(1, -24, 0, 26)
-		hide.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+		hide.BackgroundColor3 = Color3.fromRGB(64, 67, 72)
+		hide.BackgroundTransparency = 0.1
 		hide.BorderSizePixel = 0
 		hide.AutoButtonColor = true
-		if BOLD then
-			hide.FontFace = BOLD
-		else
-			hide.Font = Enum.Font.ArialBold
-		end
-		hide.TextSize = 14
-		hide.TextColor3 = WHITE
-		hide.Text = "hide"
+		hide.Font = Enum.Font.GothamMedium
+		hide.TextSize = 13
+		hide.TextColor3 = white
+		hide.Text = "Hide"
 		hide.Parent = box
-		corner(hide, 6)
-		stroke(hide, EDGE, 1.5)
+		local hc = Instance.new("UICorner")
+		hc.CornerRadius = UDim.new(0, 6)
+		hc.Parent = hide
 		hide.Activated:Connect(function()
 			-- hidden for the rest of this load (the "Loading complete" notice still comes)
 			counter.dismissed = true
 			Diagnostics.hideCounter()
 		end)
-		counter.hide = hide
 		counter.box = box
-		counter.shown = 0
 		gui.Parent = pg
 		counter.gui = gui
 		slide(box, SHOWN)
 		return counter
 	end
 
-	-- "about 12 s left": from how fast it has been going since the counter came up
-	local function timeLeft(now, share)
-		local t0 = counter.startAt
-		if not t0 or now - t0 < 2 then
-			return nil
-		end
-		local rate = (share - counter.startShare) / (now - t0)
-		if rate <= 1e-4 then
-			return nil
-		end
-		local secs = (1 - share) / rate
-		if secs < 1 then
-			return "almost done"
-		elseif secs < 90 then
-			return string.format("about %d s left", math.ceil(secs))
-		end
-		return string.format("about %d min left", math.ceil(secs / 60))
-	end
-
 	function Diagnostics.showProgress(now)
 		if stats.counterReset then
 			-- a new map is loading in: the counter starts over
 			stats.counterReset = nil
-			counter.best, counter.bestAt, counter.dismissed, counter.startAt = -1, 0, false, nil
+			counter.best, counter.bestAt, counter.dismissed = -1, 0, false
 		end
-		if counter.dismissed or counter.finishing or now - counter.last < 0.25 then
+		if counter.dismissed or now - counter.last < 0.4 then
 			return
 		end
 		counter.last = now
@@ -8930,56 +8839,17 @@ do
 		if not c then
 			return
 		end
-		if not counter.startAt then
-			counter.startAt, counter.startShare = now, share
-		end
 		local pct = math.clamp(math.floor(share * 100), 0, 99)
-		c.line.Text = done and "loading shadows" or "reading the map"
-		c.pct.Text = string.format("%d%%", pct)
-		local left = timeLeft(now, share)
-		if done then
-			c.detail.Text = string.format("%s of %s parts", commas(done), commas(total)) .. (left and ("  -  " .. left) or "")
-		else
-			c.detail.Text = left or "finding the parts to shadow"
-		end
-		-- (the bar glides to where it is, never backwards)
-		local want = math.clamp(share, 0, 1)
-		if want > (counter.shown or 0) then
-			counter.shown = want
-			tween(c.bar, 0.3, {Size = UDim2.fromScale(want, 1)})
-		end
-	end
-
-	-- loading is complete: the bar fills and turns bright, "shadows ready", and a moment later it slides away
-	function Diagnostics.finishCounter(seconds)
-		local c = counter
-		if counter.dismissed or not (c.gui and c.box and c.box.Parent) then
-			Diagnostics.hideCounter()
-			return
-		end
-		counter.finishing = true
-		pcall(function()
-			c.line.Text = "shadows ready"
-			c.line.TextColor3 = GREEN_EDGE
-			c.pct.Text = "100%"
-			c.detail.Text = seconds and string.format("loaded in %d s", math.max(1, math.floor(seconds + 0.5))) or ""
-			c.trackStroke.Color = GREEN_EDGE
-			tween(c.bar, 0.25, {Size = UDim2.fromScale(1, 1)})
-		end)
-		task.delay(1.6, function()
-			counter.finishing = nil
-			Diagnostics.hideCounter()
-		end)
+		c.line.Text = string.format("Loading shadows... %d%%", pct)
+		c.detail.Text = done and string.format("%s of %s parts", commas(done), commas(total))
+			or "Reading the map"
+		c.bar.Size = UDim2.fromScale(math.clamp(share, 0, 1), 1)
 	end
 
 	function Diagnostics.hideCounter()
-		if counter.finishing then
-			return
-		end
 		local gui, box = counter.gui, counter.box
 		if gui then
 			counter.gui, counter.box = nil, nil
-			counter.startAt = nil
 			if box and box.Parent then
 				slide(box, AWAY, function()
 					pcall(gui.Destroy, gui)
@@ -8995,7 +8865,6 @@ do
 			pcall(Diagnostics.gui.Destroy, Diagnostics.gui)
 			Diagnostics.gui, Diagnostics.label = nil, nil
 		end
-		counter.finishing = nil -- (stopping: away at once, even while it says ready)
 		Diagnostics.hideCounter()
 	end
 end
@@ -9344,21 +9213,8 @@ do
 			if casts then
 				casting += 1
 				local rec = info.casterRec
-				local due = moved or info.retry or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod
-				if inBudget and due then
+				if inBudget and (moved or info.retry or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod) then
 					safeCall(buildDynamicCaster, info, info.members, lod)
-					info.staleSince = nil
-				elseif due and rec then
-					-- (Addtion-Scripts) no time to redraw it this frame: its shadow is where the character
-					-- WAS. Left like that for more than a moment it lies on the ground away from them (a
-					-- wrong shadow), so it is hidden until there is time to draw it where they are
-					info.staleSince = info.staleSince or now
-					if now - info.staleSince > STALE_SHADOW_TIME then
-						dropRecord(rec)
-						info.casterRec = nil
-					end
-				elseif not due then
-					info.staleSince = nil
 				end
 			elseif info.casterRec then
 				dropRecord(info.casterRec)
@@ -9445,26 +9301,15 @@ do
 			local d = grp.sortDist
 			local lod = d < CONFIG.NearDetail and 1 or (d < CONFIG.MidDetail and 2 or 3)
 			-- (DynamicShadows: Roblox draws moving things' shadows too)
-			if moving < (touchOnly and min(CONFIG.MaxMovingShadows, 70) or CONFIG.MaxMovingShadows)
-				and d <= (touchOnly and min(CONFIG.DynamicDistance, 200) or CONFIG.DynamicDistance) and not CONFIG.DynamicShadows then
+			if moving < CONFIG.MaxMovingShadows and d <= CONFIG.DynamicDistance and not CONFIG.DynamicShadows then
 				moving += 1
 				local rec = grp.casterRec
 				local changed = grp.sig ~= grp.builtSig or grp.ids ~= grp.builtIds or grp.retry
 				-- (the nearest two moving things every frame, so their shadows keep up with them)
-				local due = changed or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod
-				if due and (moving <= 2 or clock() < deadline) then
+				if (changed or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod)
+					and (moving <= 2 or clock() < deadline) then
 					safeCall(buildDynamicCaster, grp, grp.members, lod)
 					grp.builtSig, grp.builtIds = grp.sig, grp.ids
-					grp.staleSince = nil
-				elseif due and rec then
-					-- (Addtion-Scripts) the same for a moving part left behind: hidden, not wrong
-					grp.staleSince = grp.staleSince or now
-					if now - grp.staleSince > STALE_SHADOW_TIME then
-						dropRecord(rec)
-						grp.casterRec = nil
-					end
-				elseif not due then
-					grp.staleSince = nil
 				end
 			elseif grp.casterRec then
 				dropRecord(grp.casterRec)
@@ -9533,7 +9378,7 @@ do
 		-- can never be built mustn't keep the big budget on)
 		local since = now - (stats.loadStart or now)
 		local firstLoad = not stats.loaded and (since < 120 or (since < 900 and now - stats.lastBuildAt < 5))
-		RaySample.budget = warm and 40 or (firstLoad and 32 or 3)
+		RaySample.budget = warm and 40 or (firstLoad and 10 or 3)
 		local frameBudget = touchOnly and CONFIG.MobileFrameBudget or CONFIG.FrameBudget
 		local loadBudget = touchOnly and CONFIG.MobileLoadingBudget or CONFIG.LoadingBudget
 		local budget = frameBudget
@@ -9546,27 +9391,12 @@ do
 			stats.loadDt = smooth
 			local b = stats.loadBudget or loadBudget
 			if smooth < (touchOnly and 1 / 27 or 1 / 48) then
-				b = min(b + 2.5, loadBudget * 2.5)
+				b = min(b + 0.5, loadBudget * 2)
 			elseif smooth > (touchOnly and 1 / 21 or 1 / 36) then
-				b = max(b - 2.5, frameBudget)
+				b = max(b - 1.5, frameBudget)
 			end
 			stats.loadBudget = b
 			budget = max(b, frameBudget)
-		else
-			-- (Addtion-Scripts) after loading, the budget follows the frame rate too: a device that falls
-			-- behind does less each frame (down to half), one that keeps up a little more, so the game
-			-- stays smooth instead of the shadows taking the same time every frame whatever it costs
-			local smooth = stats.runDt or dt
-			smooth += (min(dt, 0.25) - smooth) * 0.1
-			stats.runDt = smooth
-			local scale = stats.runScale or 1
-			if smooth > (touchOnly and 1 / 24 or 1 / 40) then
-				scale = max(0.5, scale - 0.03)
-			elseif smooth < (touchOnly and 1 / 28 or 1 / 50) then
-				scale = min(1.3, scale + 0.01)
-			end
-			stats.runScale = scale
-			budget = frameBudget * scale
 		end
 		budget = budgetMs or budget
 		-- a light that moves while the map's shadows are still being rebuilt waits for them (unless
@@ -9675,11 +9505,7 @@ do
 		end
 		local gridReady = LightGrid.prepare(deadline)
 		-- (while the map's own shadows are first being built - once a load - players come second)
-		-- (Addtion-Scripts) moving things always get a slice of their own, however long registering the map's
-		-- parts and the light grid took: with nothing left they kept the shadow of where they had been
-		local mapLoading = firstLoad and stats.mapBuiltFor ~= stats.loadStart
-		local dynSlice = (touchOnly and 1.2 or 2) * (mapLoading and 0.6 or 1)
-		processDynamic(camPos, now, max(deadline, clock() + dynSlice / 1000), mapLoading)
+		processDynamic(camPos, now, deadline, firstLoad and stats.mapBuiltFor ~= stats.loadStart)
 		Render.updateCores(camPos)
 		local staticDone = false
 		if initialScanDone and gridReady then
@@ -10094,10 +9920,10 @@ local function mainLoop()
 		if not stats.loaded and ok and res == true and enabled and Light.valid and initialScanDone
 			and addQ.head > addQ.tail then
 			doneFrames += 1
-			if doneFrames >= 10 then
+			if doneFrames >= 30 then
 				stats.loaded = true
+				Diagnostics.hideCounter()
 				stats.loadSeconds = clock() - stats.loadStart
-				safeCall(Diagnostics.finishCounter, stats.loadSeconds)
 				if CONFIG.LoadingMessage and stats.newMaps > 0 then
 					local secs = math.max(1, math.floor(stats.loadSeconds + 0.5))
 					Diagnostics.notifyOnce("loaded" .. stats.newMaps,

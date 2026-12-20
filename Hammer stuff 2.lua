@@ -494,15 +494,10 @@ task.spawn(function()
 	do
 		-- a colour at full strength, its own colour kept: its brightest part goes all the way up (dark red -> pure
 		-- red, grey -> white); black stays black (it has no colour to turn up)
-		-- (Addtion-Scripts) a dark colour is turned up only part of the way, and a nearly black one not at all: a
-		-- colour shift of (0, 2, 0), as a day / night cycle passes through, became pure green and flashed in
 		local function maxOut(c)
 			local m = math.max(c.R, c.G, c.B)
-			if m <= 0.06 then return c end
-			local full = Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
-			local t = math.clamp((m - 0.06) / 0.24, 0, 1)
-			t = t * t * (3 - 2 * t)
-			return c:Lerp(full, t)
+			if m <= 0.002 then return c end
+			return Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
 		end
 		local function same(a, b)
 			return math.abs(a.R - b.R) < 0.002 and math.abs(a.G - b.G) < 0.002 and math.abs(a.B - b.B) < 0.002
@@ -519,23 +514,13 @@ task.spawn(function()
 			local ok, now = pcall(function() return obj[prop] end)
 			if not ok or typeof(now) ~= "Color3" then return end
 			if saveTo[prop] == nil then saveTo[prop] = now end
-			-- (what this wrote last: its own write coming back is not the game's colour, or a dark colour turned up
-			-- part of the way would be turned up again and again)
-			local written = nil
 			local want = maxOut(now)
-			if not same(now, want) then
-				written = want
-				pcall(function() obj[prop] = want end)
-			end
+			if not same(now, want) then pcall(function() obj[prop] = want end) end
 			table.insert(lState.conns, obj:GetPropertyChangedSignal(prop):Connect(function()
 				if not lState.active then return end
 				local c = obj[prop]
-				if written and same(c, written) then return end
 				local w = maxOut(c)
-				if not same(c, w) then
-					written = w
-					pcall(function() obj[prop] = w end)
-				end
+				if not same(c, w) then pcall(function() obj[prop] = w end) end
 			end))
 		end
 
@@ -5531,21 +5516,12 @@ task.spawn(function()
 
 	local rows = {}
 
-	-- a row's box: ticks / unticks its option (also a dropdown header's own box, see createDropdown)
-	local hookCheckbox
 	local function createAddonRow(rowSpec, parent)
 		local cont, cb, help = buildRow(parent or scroll, rowSpec.containerName, rowSpec.label, rowSpec.yPos, rowSpec.checkboxName, rowSpec.helpName)
 		if not parent then
 			table.insert(layoutEntries, { frame = cont, extra = function() return 0 end })
 			watchEntry(cont)
 		end
-		hookCheckbox(rowSpec, cb)
-		help.MouseButton1Click:Connect(function()
-			playClick()
-			showInfo(rowSpec.helpText)
-		end)
-	end
-	function hookCheckbox(rowSpec, cb)
 		cb.Text = state[rowSpec.stateKey] and "✓" or ""
 		rows[rowSpec.stateKey] = { spec = rowSpec, checkbox = cb }
 
@@ -5574,25 +5550,16 @@ task.spawn(function()
 			end
 			saveConfig()
 		end)
+
+		help.MouseButton1Click:Connect(function()
+			playClick()
+			showInfo(rowSpec.helpText)
+		end)
 	end
 
 	-- Header row in the same style whose box is an arrow that opens the option rows under it.
-	-- dropSpec.toggle (a row spec): the header's box is that option's own on / off box, and the arrow sits just left
-	-- of it, so the option isn't listed twice (a header and a first row of the same name). An option { heading = "..." }
-	-- is a small gold title over the rows after it, as the sections of a script's settings.
 	local function createDropdown(dropSpec)
-		local cont, arrow, help
-		if dropSpec.toggle then
-			local cb
-			cont, cb, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.toggle.checkboxName, dropSpec.helpName)
-			hookCheckbox(dropSpec.toggle, cb)
-			arrow = cb:Clone()
-			arrow.Name = dropSpec.arrowName
-			arrow.Position = UDim2.new(0, 96, 0, 7)
-			arrow.Parent = cont
-		else
-			cont, arrow, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.arrowName, dropSpec.helpName)
-		end
+		local cont, arrow, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.arrowName, dropSpec.helpName)
 		arrow.Text = "▼"
 		arrow.TextSize = 12
 		arrow.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -5619,30 +5586,7 @@ task.spawn(function()
 
 		for i, rowSpec in ipairs(dropSpec.options) do
 			rowSpec.yPos = (i - 1) * ROW_HEIGHT
-			if rowSpec.heading then
-				local h = Instance.new("TextLabel")
-				h.Name = "Heading" .. i
-				h.Size = UDim2.new(1, -12, 0, 22)
-				h.Position = UDim2.new(0, 8, 0, rowSpec.yPos + 6)
-				h.BackgroundTransparency = 1
-				h.FontFace = fontBold
-				h.TextSize = 11
-				h.TextColor3 = Color3.fromRGB(255, 220, 120)
-				h.TextXAlignment = Enum.TextXAlignment.Left
-				h.Text = string.upper(rowSpec.heading)
-				h.ZIndex = 97
-				h.Parent = options
-				local hl = Instance.new("Frame")
-				hl.Size = UDim2.new(1, -12, 0, 1)
-				hl.Position = UDim2.new(0, 8, 0, rowSpec.yPos + ROW_HEIGHT - 3)
-				hl.BackgroundColor3 = Color3.fromRGB(255, 220, 120)
-				hl.BackgroundTransparency = 0.6
-				hl.BorderSizePixel = 0
-				hl.ZIndex = 97
-				hl.Parent = options
-			else
-				createAddonRow(rowSpec, options)
-			end
+			createAddonRow(rowSpec, options)
 		end
 
 		local expanded = false
@@ -5721,21 +5665,21 @@ task.spawn(function()
 			return {
 				Edition            = state.isStencil2013Enabled and 2013 or 2008,
 				DynamicShadows     = state.isStencilDynamicEnabled == true,
-				RenderStyle        = "Direct", -- (the highlight style was jagged on phones: taken out of the settings)
+				RenderStyle        = state.isStencilHighlightEnabled and "Highlight" or "Direct",
 				ShadowShape        = state.isStencilPixelatedEnabled and "Pixelated" or "Smooth",
-				TransparentShadows = false, -- (see-through parts cast none, as in the old engine)
+				TransparentShadows = state.isStencilSeeThroughEnabled == true,
 				CharacterShadows   = state.isStencilPlayersEnabled == true,
 				SquareBodyShadows  = state.isStencilSquareEnabled == true,
 				ShadowsOnAvatars   = state.isStencilAvatarShadeEnabled == true,
 				TerrainShadows     = state.isStencilTerrainEnabled == true,
 				ShadeBackFaces     = state.isStencilDarkSidesEnabled == true,
-				RoundShading       = "Blocky", -- (facet by facet, as in the old engine)
-				GlowingPartsStayLit = true,
-				FollowGameShadows  = true,
+				RoundShading       = state.isStencilSmoothRoundEnabled and "Smooth" or "Blocky",
+				GlowingPartsStayLit = state.isStencilNeonLitEnabled == true,
+				FollowGameShadows  = state.isStencilFollowGameEnabled == true,
 				LoadingMessage     = state.isStencilLoadingEnabled == true,
 				LoadingCounter     = state.isStencilLoadingEnabled == true,
 				Performance        = state.isStencilFastEnabled and "Fast" or "Auto",
-				ShowDiagnostics    = false,
+				ShowDiagnostics    = state.isStencilDiagnosticsEnabled == true,
 			}
 		end
 
@@ -6094,6 +6038,30 @@ task.spawn(function()
 				helpText      = "Works with either look: Roblox draws the map's shadows itself, like the later versions, and players keep their stencil shadow (Roblox's own shadow of them is off on your screen, so there are never two)."
 			},
 			{
+				containerName = "StencilDirectContainer",
+				checkboxName  = "StencilDirectCheckbox",
+				helpName      = "StencilDirectHelpButton",
+				label         = "direct style",
+				stateKey      = "isStencilDirectEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencilHighlightEnabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencilDirectEnabled", "isStencilHighlightEnabled"),
+				helpText      = "See-through shadow pieces with smooth edges. Where shadows overlap they're cut apart, so they never get darker, as stencil shadows looked. One of direct / highlight style is always on."
+			},
+			{
+				containerName = "StencilHighlightContainer",
+				checkboxName  = "StencilHighlightCheckbox",
+				helpName      = "StencilHighlightHelpButton",
+				label         = "highlight style",
+				stateKey      = "isStencilHighlightEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isStencilDirectEnabled" },
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilPairOff("isStencilHighlightEnabled", "isStencilDirectEnabled"),
+				helpText      = "All shadows merged by one Highlight. Less work to build, but Roblox draws Highlights with jagged edges on phones. One of direct / highlight style is always on."
+			},
+			{
 				containerName = "StencilPixelatedContainer",
 				checkboxName  = "StencilPixelatedCheckbox",
 				helpName      = "StencilPixelatedHelpButton",
@@ -6103,6 +6071,17 @@ task.spawn(function()
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
 				helpText      = "Shadows made of square pixels, like a low-resolution shadow map, instead of smooth ones."
+			},
+			{
+				containerName = "StencilSeeThroughContainer",
+				checkboxName  = "StencilSeeThroughCheckbox",
+				helpName      = "StencilSeeThroughHelpButton",
+				label         = "see-through cast",
+				stateKey      = "isStencilSeeThroughEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "See-through parts cast lighter shadows tinted with their own color (off: they cast none, as in the old engine)."
 			},
 			{
 				containerName = "StencilPlayersContainer",
@@ -6160,6 +6139,39 @@ task.spawn(function()
 				helpText      = "The sides of parts that face away from the light are dark, as if inside the old shadow volumes."
 			},
 			{
+				containerName = "StencilSmoothRoundContainer",
+				checkboxName  = "StencilSmoothRoundCheckbox",
+				helpName      = "StencilSmoothRoundHelpButton",
+				label         = "smooth round",
+				stateKey      = "isStencilSmoothRoundEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Balls and cylinders darken along their real curve. Unticked: in steps, facet by facet, like the old engine's low-poly balls."
+			},
+			{
+				containerName = "StencilNeonLitContainer",
+				checkboxName  = "StencilNeonLitCheckbox",
+				helpName      = "StencilNeonLitHelpButton",
+				label         = "neon stays lit",
+				stateKey      = "isStencilNeonLitEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "Neon parts give off light, so shadows don't darken them."
+			},
+			{
+				containerName = "StencilFollowGameContainer",
+				checkboxName  = "StencilFollowGameCheckbox",
+				helpName      = "StencilFollowGameHelpButton",
+				label         = "follow game",
+				stateKey      = "isStencilFollowGameEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "A game that has its own shadows switched off gets no stencil shadows from the sun either. Untick to have them in every game."
+			},
+			{
 				containerName = "StencilLoadingContainer",
 				checkboxName  = "StencilLoadingCheckbox",
 				helpName      = "StencilLoadingHelpButton",
@@ -6180,6 +6192,17 @@ task.spawn(function()
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
 				helpText      = "Fewer, bigger shadow pieces (a ball's dark side in one piece, fewer sides on round shadows, no shadows on balls) for a faster game. Unticked: fast only on phones drawing with parts."
+			},
+			{
+				containerName = "StencilDiagnosticsContainer",
+				checkboxName  = "StencilDiagnosticsCheckbox",
+				helpName      = "StencilDiagnosticsHelpButton",
+				label         = "diagnostics",
+				stateKey      = "isStencilDiagnosticsEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.stencilSettingChanged,
+				onDisable     = actions.stencilSettingChanged,
+				helpText      = "A small box in the corner says what the stencil shadows see (your avatar, its floor shadow, errors): screenshot it if something looks wrong."
 			},
 		}
 	})
