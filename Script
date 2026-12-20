@@ -180,7 +180,7 @@ end
 -- R15 OLD ANIMATIONS (R15 Old Animations.lua): Bloxy's "Old R15" and "2008 FE" R15 animations didn't work (one came
 -- from rawscripts.net and only changed IDs a game may ignore, the other put in catalog IDs, which don't play). What Bloxy
 -- runs for them is swapped for this repo's script, which plays them with its own Animate. Its other animation picks
--- turn ours off. (Put in before Bloxy starts, so a saved pick with "skip setup" is caught too.)
+-- turn ours off. (A saved pick with "skip setup" that already ran is caught by the check at the end of this block.)
 --========================================================
 do
     local URL_R15_OLD = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/R15%20Old%20Animations.lua"
@@ -204,34 +204,35 @@ else warn("[Loader] R15 Old Animations.lua didn't load") end
         local api = genv.R15OldAnimations
         if type(api) == "table" and type(api.Stop) == "function" then pcall(api.Stop) end
     end
-    if not genv.BP_R15OldAnimsHook then
-        genv.BP_R15OldAnimsHook = true
-        local orig = genv.loadstring or loadstring
-        local function patched(code, name)
+    -- (No hookfunction on loadstring any more: that wrapped EVERY loadstring of every script, and on some executors
+    -- the code loaded through it then failed, so lots of Bloxy's picks didn't appear. A run of an older copy that
+    -- did hook it is undone here where the executor can.)
+    if genv.BP_R15OldAnimsHook == true then
+        genv.BP_R15OldAnimsHook = nil
+        if restorefunction then pcall(restorefunction, loadstring) end
+    end
+    -- Instead, getgenv().loadstring is wrapped the same way More guis does it (Bloxy reaches loadstring through it),
+    -- once More guis has put its own in: see BP_R15WrapLoadstring below the More guis download.
+    genv.BP_R15WrapLoadstring = function()
+        local current = genv.loadstring
+        if current ~= nil and current == genv.BP_R15Wrapper then return end -- already ours
+        local inner = current or loadstring
+        local function wrapper(code, ...)
             if type(code) == "string" and #code < 20000 then
                 if string.find(code, "^%s*%-%-%s*OLD R15 ANIMATIONS") then
                     print("[Loader] Old R15 animations picked: R15 Old Animations.lua plays them")
-                    return orig(startCode("old"), name)
+                    return inner(startCode("old"), ...)
                 elseif string.find(code, "^%s*%-%-%s*2008 ANIMS FOR R15") then
                     print("[Loader] 2008 FE (R15) animations picked: R15 Old Animations.lua plays them")
-                    return orig(startCode("2008"), name)
+                    return inner(startCode("2008"), ...)
                 elseif string.find(code, "^%s*%-%-%s*2014 anims for r15") then
                     stopOurs()
                 end
             end
-            return orig(code, name)
+            return inner(code, ...)
         end
-        local hooked = false
-        if hookfunction then
-            hooked = pcall(function()
-                local hook = function(...) return patched(...) end
-                orig = hookfunction(loadstring, newcclosure and newcclosure(hook) or hook)
-            end)
-        end
-        if not hooked then
-            pcall(function() genv.loadstring = patched end)
-            pcall(function() getfenv(0).loadstring = patched end)
-        end
+        genv.BP_R15Wrapper = wrapper
+        pcall(function() genv.loadstring = wrapper end)
     end
     -- (Bloxy already started, with "skip setup": its saved pick already ran the old script, so ours starts now)
     local player = Players.LocalPlayer
@@ -1008,6 +1009,8 @@ do
         loadUrl(URL_MORE_GUIS_GIST, "More guis (gist)", patchMoreGuis)
     end
 end
+-- (the Old R15 / 2008 FE animation swap, on top of More guis' loadstring: see R15 OLD ANIMATIONS above)
+if getgenv().BP_R15WrapLoadstring then pcall(getgenv().BP_R15WrapLoadstring) end
 task.wait(0.5)
 -- (the hook loads this repo's copy of Better SafeChat: it can be shown smaller, the size Old Gui Fix.lua
 -- gives it on a phone for the GUIs before 2014 and 2013 mobile)
