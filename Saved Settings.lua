@@ -2002,6 +2002,24 @@ local function useAssetImage(file, apply)
 	end)
 end
 
+-- a drawn stand-in shown on an icon for as long as its picture isn't loaded (and again if a new one isn't)
+local function showDrawnUntilLoaded(btn, drawn)
+	local function check()
+		local ok, loaded = pcall(function() return btn.Image ~= "" and btn.IsLoaded end)
+		drawn.Visible = not (ok and loaded)
+	end
+	check()
+	pcall(function() connect(btn:GetPropertyChangedSignal("IsLoaded"), check) end)
+	pcall(function() connect(btn:GetPropertyChangedSignal("Image"), check) end)
+	task.spawn(function() -- (in case IsLoaded doesn't signal on this client)
+		for _ = 1, 30 do
+			task.wait(1)
+			if destroyed or not btn.Parent then return end
+			check()
+		end
+	end)
+end
+
 local function buildPresetsPanel()
 	presetsPanel = Instance.new("Frame")
 	presetsPanel.Name = "PresetsPanel"
@@ -2106,7 +2124,27 @@ local function buildGui()
 	icon.Rotation = 0
 	icon.ZIndex = 100
 	icon.Parent = gui
-	useAssetImage(FLOPPY_FILE, function(id) if icon then icon.Image = id end end)
+	-- (Addtion-Scripts) a drawn floppy over it until its picture has really loaded: on some phones neither the
+	-- picture from getcustomasset nor the decal ever drew, and the icon was there but invisible
+	local floppyDrawn = Instance.new("TextLabel")
+	floppyDrawn.Name = "DrawnFloppy"
+	floppyDrawn.BackgroundTransparency = 1
+	floppyDrawn.Size = UDim2.new(1, 0, 1, 0)
+	floppyDrawn.TextScaled = true
+	floppyDrawn.Text = "💾"
+	floppyDrawn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	floppyDrawn.ZIndex = 101
+	floppyDrawn.Parent = icon
+	showDrawnUntilLoaded(icon, floppyDrawn)
+	useAssetImage(FLOPPY_FILE, function(id)
+		if not icon then return end
+		local before = icon.Image
+		icon.Image = id
+		-- (the executor's picture never loaded: back to the decal)
+		task.delay(5, function()
+			if icon and icon.Image == id and not icon.IsLoaded then icon.Image = before end
+		end)
+	end)
 
 	plusIcon = Instance.new("ImageButton")
 	plusIcon.Name = "PresetsPlusIcon"
@@ -2127,11 +2165,11 @@ local function buildGui()
 	plusDrawn.TextStrokeTransparency = 0.4
 	plusDrawn.ZIndex = 101
 	plusDrawn.Parent = plusIcon
+	-- (the drawn plus stays until the picture has really loaded: hidden straight away, a picture that never drew
+	-- left no plus at all)
+	showDrawnUntilLoaded(plusIcon, plusDrawn)
 	useAssetImage(PLUS_FILE, function(id)
-		if plusIcon then
-			plusIcon.Image = id
-			plusDrawn.Visible = false
-		end
+		if plusIcon then plusIcon.Image = id end
 	end)
 
 	panel = Instance.new("Frame")
