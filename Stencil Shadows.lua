@@ -127,7 +127,9 @@ local CONFIG = {
 	UseMoon = true,
 	MinLightElevation = 1.5,              -- degrees; sun AND moon lower than this = no shadows
 	MinShadowElevation = 8,               -- degrees; a lower light is raised to this angle
-	LightUpdateAngle = 0.6,               -- degrees the light must move before map shadows rebuild
+	LightUpdateAngle = 1.5,               -- degrees the light must move before map shadows rebuild
+	                                      -- (Addtion-Scripts: was 0.6; a day / night cycle rebuilt the whole
+	                                      -- map's shadows every few seconds, a stutter each time)
 	LoadingLightAngle = 25,               -- ...while the map first loads (a day/night cycle's sun
 	                                      -- used to keep it from ever finishing)
 	RebuildLightAngle = 8,                -- ...while a rebuild after that is still going
@@ -187,9 +189,9 @@ local CONFIG = {
 	                                      -- shadows on them, round shadows have fewer sides
 	FrameBudget = 4.2,                    -- milliseconds of work per frame
 	MobileFrameBudget = 2.5,              -- the same on phones and tablets (they have less to spare)
-	LoadingBudget = 14,                   -- milliseconds per frame until the first load is complete (up
-	                                      -- to twice this while the game runs smoothly)
-	MobileLoadingBudget = 10,             -- the same on phones (both shrink back toward the normal
+	LoadingBudget = 18,                   -- milliseconds per frame until the first load is complete (up
+	                                      -- to 2.5 times this while the game runs smoothly)
+	MobileLoadingBudget = 13,             -- the same on phones (both shrink back toward the normal
 	                                      -- budget when the game drops below ~48 / ~21 fps)
 	HideBuriedFaces = true,               -- no shadows on faces lying flat against other blocks
 	                                      -- (wall ends, the top of a block under another)
@@ -9422,7 +9424,8 @@ do
 			local d = grp.sortDist
 			local lod = d < CONFIG.NearDetail and 1 or (d < CONFIG.MidDetail and 2 or 3)
 			-- (DynamicShadows: Roblox draws moving things' shadows too)
-			if moving < CONFIG.MaxMovingShadows and d <= CONFIG.DynamicDistance and not CONFIG.DynamicShadows then
+			if moving < (touchOnly and min(CONFIG.MaxMovingShadows, 70) or CONFIG.MaxMovingShadows)
+				and d <= (touchOnly and min(CONFIG.DynamicDistance, 200) or CONFIG.DynamicDistance) and not CONFIG.DynamicShadows then
 				moving += 1
 				local rec = grp.casterRec
 				local changed = grp.sig ~= grp.builtSig or grp.ids ~= grp.builtIds or grp.retry
@@ -9499,7 +9502,7 @@ do
 		-- can never be built mustn't keep the big budget on)
 		local since = now - (stats.loadStart or now)
 		local firstLoad = not stats.loaded and (since < 120 or (since < 900 and now - stats.lastBuildAt < 5))
-		RaySample.budget = warm and 40 or (firstLoad and 24 or 3)
+		RaySample.budget = warm and 40 or (firstLoad and 32 or 3)
 		local frameBudget = touchOnly and CONFIG.MobileFrameBudget or CONFIG.FrameBudget
 		local loadBudget = touchOnly and CONFIG.MobileLoadingBudget or CONFIG.LoadingBudget
 		local budget = frameBudget
@@ -9512,12 +9515,27 @@ do
 			stats.loadDt = smooth
 			local b = stats.loadBudget or loadBudget
 			if smooth < (touchOnly and 1 / 27 or 1 / 48) then
-				b = min(b + 1.5, loadBudget * 2)
+				b = min(b + 2.5, loadBudget * 2.5)
 			elseif smooth > (touchOnly and 1 / 21 or 1 / 36) then
-				b = max(b - 1.5, frameBudget)
+				b = max(b - 2.5, frameBudget)
 			end
 			stats.loadBudget = b
 			budget = max(b, frameBudget)
+		else
+			-- (Addtion-Scripts) after loading, the budget follows the frame rate too: a device that falls
+			-- behind does less each frame (down to half), one that keeps up a little more, so the game
+			-- stays smooth instead of the shadows taking the same time every frame whatever it costs
+			local smooth = stats.runDt or dt
+			smooth += (min(dt, 0.25) - smooth) * 0.1
+			stats.runDt = smooth
+			local scale = stats.runScale or 1
+			if smooth > (touchOnly and 1 / 24 or 1 / 40) then
+				scale = max(0.5, scale - 0.03)
+			elseif smooth < (touchOnly and 1 / 28 or 1 / 50) then
+				scale = min(1.3, scale + 0.01)
+			end
+			stats.runScale = scale
+			budget = frameBudget * scale
 		end
 		budget = budgetMs or budget
 		-- a light that moves while the map's shadows are still being rebuilt waits for them (unless
