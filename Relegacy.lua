@@ -1,235 +1,43 @@
--- [[ RELEGACY (Addtion-Scripts loader) ]]
--- Loads "Relegacy" by LuaW1z (SpookW1z) straight from the Roblox Creator Store (asset 120164067652957) on your
--- own client and runs its scripts from the executor. Nothing of the model is copied into this repo: it is
--- fetched from Roblox each time.
+-- [[ RELEGACY (its own script, with its real options) ]]
+-- loadstring(game:HttpGet("https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Relegacy.lua"))()
 --
--- Settings: getgenv().RelegacyConfig, read when this runs (Hammer stuff 2's relegacy dropdown sets it):
---   Outlines     (true)   the model's Highlights: the outline on parts
---   Discoloring  (true)   the model's Discoloring: parts coloured the way Lighting.Outlines did
---   StudsYear    (2013)   the model's Surfaces.Year: 2013 (the "R" studs), 2017 (the square ones) or false (none)
---   AllMaterials (false)  the model's Surfaces.Materials: studs on every material, as before 2019
---   Technology   ("Voxel") which lighting the model mimics: "Voxel" (the shiny 2013 - 2019 look), "ShadowMap"
---                          (2018 - 2019), "Compatibility" or "Legacy" (the model's approximation of the old lighting).
---                          When the model has no such setting, Lighting.Technology itself is set to it.
---   BlackOutlines (false) the model's outline Color set to black (else its own colour)
---   VideoLighting (true)  the Lighting of the model's video: ambient 70, brightness 3, no colour shift, no
---                          environment light, shadows on, the game's haze, bloom, sun rays and depth of field off
---   NoFog        (true)   no fog (FogStart / FogEnd inf, grey 192), as in the video
---   MorningTime  (false)  the video's time, 10:30 at latitude 0, kept there
---   Bloom        (true)   a Bloom, SunRays (true) sun rays, DepthOfField (false) depth of field: as Roblox makes them
---   ClassicSky   (false)  the video's sky (Roblox's classic default sky)
---   Tonemapper   (true)   the Retro tonemapper (a ColorGradingEffect)
---   NoTint       (true)   no colour tint from the model: a colour correction it adds is made grey, and a tinted Lighting
---                          colour it sets is made the grey of the same brightness (it turned everything green, the user)
+-- Loads "Relegacy" by LuaW1z (SpookW1z) straight from the Roblox Creator Store
+-- (https://create.roblox.com/store/asset/120164067652957/Relegacy) on your own client, and shows a window with the
+-- model's REAL options: they are read from the model itself each time, not written here:
+--   * the settings in its scripts' source (every "Key = value" of its settings tables, in their sections, with the
+--     comments written next to them as their help)
+--   * its value objects (BoolValue, NumberValue, StringValue...) and its attributes, if it has any
+--   * its notes (the comments at the top of its script, or a README in the model): the "notes" button
+-- Each option is shown as it is in the model: a box for true / false, a button that goes through the choices of an
+-- Enum, a text box for numbers, text, colours and nil (a Lua value, like Color3.fromRGB(0, 0, 0)).
 --
--- Every setting counts at once. The model's own settings (the first six) are put into its scripts before they run,
--- so changing one stops the model and starts it again with the new one (the lighting ones only redo the lighting).
---
--- OFF (getgenv().__RelegacyStop(), Hammer's untick): the model is really stopped, not only hidden:
---   * its loops: its task.wait / wait / task.spawn / task.delay are ours, and its threads are cancelled
---   * its events: every :Connect it makes is noted (a hook on the signals) and disconnected; without that hook, the
---     ones on RunService / workspace / Lighting / the camera are found with getconnections
---   * anything of it still running after that finds no globals at all (its environment is emptied), so it can't go on
---   * what it made (Instance.new, its clones, what it put in Lighting / the camera) is destroyed
---   * the colour, material, surfaces and reflectance of every part are put back as they were before it started, and so
---     are the Lighting values it changed and Lighting.Technology
--- getgenv().__RelegacyCleanup() only puts back the lighting of the video (the model keeps running).
+-- The "on" button starts it and turns it off. A change counts at once: the model is stopped and started again with it.
+-- Off means off: its loops and events are stopped, what it made is removed, and the parts' colours, materials and
+-- surfaces, the Lighting it changed and Lighting.Technology are put back. "defaults" puts the model's own values back.
+-- Your choices (and on / off) are kept in RelegacyOptions.json and used the next time this is run.
+-- Needs an executor that can load models (game:GetObjects).
 
 local Env = (getgenv and getgenv()) or _G
+-- (run again: the earlier window and run go first)
+if type(Env.__RelegacyStop) == "function" then pcall(Env.__RelegacyStop) end
+if type(Env.__RelegacyCleanup) == "function" then pcall(Env.__RelegacyCleanup) end
+if Env.__RelegacyGui then pcall(function() Env.__RelegacyGui:Destroy() end) Env.__RelegacyGui = nil end
 
 local ASSET_ID = 120164067652957
+local SAVE_FILE = "RelegacyOptions.json"
 local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
 local realTask = task
 local realInstance = Instance
 
-local CFG = Env.RelegacyConfig or {}
-local function opt(key, default)
-	local v = CFG[key]
-	if v == nil then return default end
-	return v
-end
-local SETTINGS = {
-	Outlines = opt("Outlines", true),
-	Discoloring = opt("Discoloring", true),
-	BlackOutlines = opt("BlackOutlines", false),
-	StudsYear = opt("StudsYear", 2013),
-	AllMaterials = opt("AllMaterials", false),
-	Technology = opt("Technology", "Voxel"),
-	VideoLighting = opt("VideoLighting", true),
-	NoFog = opt("NoFog", true),
-	MorningTime = opt("MorningTime", false),
-	Bloom = opt("Bloom", true),
-	SunRays = opt("SunRays", true),
-	DepthOfField = opt("DepthOfField", false),
-	ClassicSky = opt("ClassicSky", false),
-	Tonemapper = opt("Tonemapper", true),
-	NoTint = opt("NoTint", true),
-}
--- (the settings that are the model's own: a change to one of them starts the model again)
-local MODEL_KEYS = { "Outlines", "Discoloring", "BlackOutlines", "StudsYear", "AllMaterials", "Technology" }
-local function modelKey()
-	local parts = {}
-	for _, k in ipairs(MODEL_KEYS) do table.insert(parts, k .. "=" .. tostring(SETTINGS[k])) end
-	return table.concat(parts, ";")
-end
-
--- (the lighting this script writes itself: what the model changes is told apart from it)
--- (events can come a moment later, "deferred": so the value written is kept too, and an event showing it is ours)
-local ourWrite = 0
-local ourLighting = {}
 local function write(obj, prop, value)
-	ourWrite = ourWrite + 1
-	if obj == Lighting then ourLighting[prop] = value end
 	pcall(function() obj[prop] = value end)
-	ourWrite = ourWrite - 1
-end
-local function ourValue(prop)
-	if ourWrite > 0 then return true end
-	local mine = ourLighting[prop]
-	if mine == nil then return false end
-	local ok, now = pcall(function() return Lighting[prop] end)
-	return ok and now == mine
 end
 
-----------------------------------------------------------------------------------------------------
--- THE VIDEO'S LIGHTING (ours, apart from the model): put back by __RelegacyCleanup
-----------------------------------------------------------------------------------------------------
-local saved = {}
-local conns = {}
-local addedEffects = {}
-local removedEffects = {}
-local ourRemoved = setmetatable({}, { __mode = "k" })
-
-local function setProp(obj, prop, value)
-	local ok, old = pcall(function() return obj[prop] end)
-	if not ok then return end
-	if saved[prop] == nil then saved[prop] = { old } end
-	write(obj, prop, value)
-end
-local function setAside(v)
-	ourRemoved[v] = true
-	table.insert(removedEffects, { v, v.Parent })
-	pcall(function() v.Parent = nil end)
-end
-
-local function applyLighting()
-	if SETTINGS.VideoLighting then
-		setProp(Lighting, "Ambient", Color3.fromRGB(70, 70, 70))
-		setProp(Lighting, "OutdoorAmbient", Color3.fromRGB(70, 70, 70))
-		setProp(Lighting, "Brightness", 3)
-		setProp(Lighting, "ColorShift_Bottom", Color3.new(0, 0, 0))
-		setProp(Lighting, "ColorShift_Top", Color3.new(0, 0, 0))
-		setProp(Lighting, "EnvironmentDiffuseScale", 0)
-		setProp(Lighting, "EnvironmentSpecularScale", 0)
-		setProp(Lighting, "GlobalShadows", true)
-		setProp(Lighting, "ExposureCompensation", 0)
-		for _, v in ipairs(Lighting:GetChildren()) do
-			if v:IsA("Atmosphere") or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") or v:IsA("BloomEffect") then
-				setAside(v)
-			end
-		end
-	end
-	-- the fog of the video: none (FogEnd and FogStart at inf), grey 192
-	if SETTINGS.NoFog then
-		setProp(Lighting, "FogEnd", math.huge)
-		setProp(Lighting, "FogStart", math.huge)
-		setProp(Lighting, "FogColor", Color3.fromRGB(192, 192, 192))
-	end
-	-- the time of the video: 10:30 in the morning at latitude 0, kept there
-	if SETTINGS.MorningTime then
-		setProp(Lighting, "ClockTime", 10.5)
-		setProp(Lighting, "GeographicLatitude", 0)
-		table.insert(conns, Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
-			if Lighting.ClockTime ~= 10.5 then write(Lighting, "ClockTime", 10.5) end
-		end))
-	end
-	-- the effects the video adds to Lighting, as Roblox makes them
-	local function addEffect(className, name, setup)
-		pcall(function()
-			local e = realInstance.new(className)
-			e.Name = name
-			if setup then setup(e) end
-			table.insert(addedEffects, e)
-			e.Parent = Lighting
-		end)
-	end
-	if SETTINGS.Bloom then addEffect("BloomEffect", "RelegacyBloom") end
-	if SETTINGS.SunRays then addEffect("SunRaysEffect", "RelegacySunRays") end
-	if SETTINGS.DepthOfField then addEffect("DepthOfFieldEffect", "RelegacyDepthOfField") end
-	-- the video's sky: Roblox's classic default sky; the game's own skies set aside meanwhile
-	if SETTINGS.ClassicSky then
-		for _, v in ipairs(Lighting:GetChildren()) do
-			if v:IsA("Sky") then setAside(v) end
-		end
-		addEffect("Sky", "RelegacySky", function(sky)
-			local side = "rbxassetid://6444884337"
-			sky.SkyboxBk, sky.SkyboxFt, sky.SkyboxLf, sky.SkyboxRt = side, side, side, side
-			sky.SkyboxDn = "rbxassetid://6444884785"
-			sky.SkyboxUp = "rbxassetid://6412503613"
-			sky.MoonTextureId = "rbxassetid://6444320592"
-			sky.SunTextureId = "rbxassetid://6196665106"
-		end)
-	end
-	if SETTINGS.Tonemapper then
-		addEffect("ColorGradingEffect", "RelegacyColorGrading", function(grading)
-			pcall(function() grading.TonemapperPreset = Enum.TonemapperPreset.Retro end)
-		end)
-	end
-end
-
-local function isOurs(obj)
-	for _, e in ipairs(addedEffects) do if e == obj then return true end end
-	return false
-end
-
-----------------------------------------------------------------------------------------------------
--- The model's settings, put into its scripts' source: each "Key = value," line of its settings gets the value
--- picked here, written the way the original is (a number, a string, an Enum, true / false / nil)
-----------------------------------------------------------------------------------------------------
-local function literalLike(original, value)
-	if type(value) == "table" and value.raw then return value.raw end
-	if value == nil or (value == false and original == "nil") then return "nil" end
-	if type(value) == "boolean" then return tostring(value) end
-	if type(value) == "number" then return tostring(value) end
-	local enumType = string.match(original, "^Enum%.(%w+)%.")
-	if enumType then return "Enum." .. enumType .. "." .. value end
-	if string.match(original, "^[\"']") then return string.format("%q", value) end
-	return string.format("%q", value)
-end
-
-local function patchSource(src)
-	local wanted = {
-		Highlights = SETTINGS.Outlines,
-		Discoloring = SETTINGS.Discoloring,
-		Year = SETTINGS.StudsYear == false and "nil" or SETTINGS.StudsYear,
-		Materials = SETTINGS.AllMaterials,
-		Technology = SETTINGS.Technology,
-		-- (custom outline colour: only when black outlines are picked, else the model's own)
-		Color = SETTINGS.BlackOutlines and { raw = "Color3.new(0, 0, 0)" } or nil,
-	}
-	local found = {}
-	local out = string.gsub(src, "([^\n]*)", function(line)
-		local indent, key, value, rest = string.match(line, "^(%s*)([%a_][%w_]*)%s*=%s*([^,%-]-)%s*(,?%s*%-%-.*)$")
-		if not key then
-			indent, key, value, rest = string.match(line, "^(%s*)([%a_][%w_]*)%s*=%s*([^,]-)%s*(,?)%s*$")
-		end
-		if not key or wanted[key] == nil or found[key] then return line end
-		value = string.gsub(value, "%s+$", "")
-		-- only settings lines: a plain value, not code
-		if not (value == "true" or value == "false" or value == "nil" or string.match(value, "^%d+$")
-			or string.match(value, "^[\"'][^\"']*[\"']$") or string.match(value, "^Enum%.%w+%.%w+$")) then
-			return line
-		end
-		local new = wanted[key] == "nil" and "nil" or literalLike(value, wanted[key])
-		found[key] = new
-		return indent .. key .. " = " .. new .. rest
-	end)
-	return out, found
-end
-
-
+local patchFor -- (below: the model's source with your options put in)
 ----------------------------------------------------------------------------------------------------
 -- A RUN OF THE MODEL: its scripts run from their source in an environment of ours, so all of it can be stopped
 ----------------------------------------------------------------------------------------------------
@@ -360,7 +168,6 @@ local function newRun()
 	Env.__RelegacyRunCount = id
 	local run = {
 		id = id,
-		key = modelKey(),
 		alive = true,
 		threads = setmetatable({}, { __mode = "k" }),
 		envs = setmetatable({}, { __mode = "k" }),
@@ -495,9 +302,7 @@ local makeEnv
 local function runChunk(run, s)
 	local src = sourceOf(run, s)
 	if not src then return false, "no source" end
-	local found
-	src, found = patchSource(src)
-	for k, v in pairs(found) do run.found[k] = v end
+	src = patchFor(run, s, src)
 	-- (its render steps, by name: unbound when it stops)
 	for name in string.gmatch(src, "BindToRenderStep%s*%(%s*[\"']([^\"']+)[\"']") do
 		run.renderSteps[name] = true
@@ -659,7 +464,7 @@ local function stopRun(run, why)
 	for obj in pairs(run.clones) do destroy(obj) end
 	for obj in pairs(run.children) do destroy(obj) end
 	for _, obj in ipairs(run.holderItems) do destroy(obj) end
-	if run.holder then destroy(run.holder) end
+	if run.holder and run.holder ~= Env.__RelegacyPristine then destroy(run.holder) end
 	-- the parts as they were
 	local nParts, count = 0, 0
 	for part, rec in pairs(run.snap) do
@@ -693,109 +498,386 @@ local function stopRun(run, why)
 end
 
 
+
 ----------------------------------------------------------------------------------------------------
--- NO TINT (NoTint): what the model adds to Lighting / the camera while it starts is noted (so turning it off takes
--- it away, clones too, not only what it makes with Instance.new), and a colour tint from it is made grey: a colour
--- correction's TintColor, and a clearly coloured Lighting colour it sets. Each is said once in the console.
+-- THE MODEL'S REAL OPTIONS, read from it
 ----------------------------------------------------------------------------------------------------
-local guardConns = {}
-local told = {}
-local function say(key, text)
-	if told[key] then return end
-	told[key] = true
-	print("[Relegacy] no tint: " .. text)
+local OPTIONS = {}      -- every option, in the model's order
+local PARSED = {}       -- pristine script -> { segs = { per line: list of strings / options } }
+local NOTES = {}        -- the model's notes (comments at the top of its scripts, README text)
+
+-- a plain value of a settings line (not code)
+local function isLiteral(v)
+	if v == "true" or v == "false" or v == "nil" or v == "math.huge" or v == "-math.huge" then return true end
+	if string.match(v, "^%-?%d+%.?%d*$") or string.match(v, "^%-?%d*%.%d+$") then return true end
+	if string.match(v, '^"[^"]*"$') or string.match(v, "^'[^']*'$") then return true end
+	if string.match(v, "^Enum%.%w+%.%w+$") then return true end
+	if string.match(v, "^Color3%.new%([%d%.,%s]*%)$") or string.match(v, "^Color3%.fromRGB%([%d%.,%s]*%)$")
+		or string.match(v, "^Color3%.fromHex%([\"'][#%x]+[\"']%)$") then return true end
+	if string.match(v, "^Vector3%.new%([%d%.,%s%-]*%)$") or string.match(v, "^BrickColor%.new%([\"'][^\"']*[\"']%)$") then return true end
+	return false
 end
-local function tinted(c)
-	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
-	if L < 0.03 then return false, L end
-	local top = math.max(c.R, c.G, c.B)
-	local low = math.min(c.R, c.G, c.B)
-	return (top - low) / math.max(top, 1e-3) > 0.12, L
+local function kindOf(raw)
+	if raw == "true" or raw == "false" then return "bool" end
+	if string.match(raw, "^Enum%.%w+%.%w+$") then return "enum" end
+	return "text"
 end
-local function grey(c)
-	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
-	return Color3.new(L, L, L)
+
+-- a line split into its code and its comment, with the long comments / strings ([[ ]]) followed across lines
+local function scanLine(line, long)
+	local code, comment = {}, nil
+	local i, n = 1, #line
+	local q = nil
+	while i <= n do
+		if long then
+			local close = "]" .. string.rep("=", long.level) .. "]"
+			local e = string.find(line, close, i, true)
+			if not e then
+				if long.comment then long.text[#long.text + 1] = string.sub(line, i) end
+				return table.concat(code), comment, long
+			end
+			if long.comment then long.text[#long.text + 1] = string.sub(line, i, e - 1) end
+			if not long.comment then table.insert(code, string.sub(line, i, e + #close - 1)) end
+			i = e + #close
+			long = nil
+		else
+			local c = string.sub(line, i, i)
+			if q then
+				table.insert(code, c)
+				if c == "\\" then table.insert(code, string.sub(line, i + 1, i + 1)) i = i + 1
+				elseif c == q then q = nil end
+				i = i + 1
+			elseif c == '"' or c == "'" then
+				q = c
+				table.insert(code, c)
+				i = i + 1
+			elseif c == "-" and string.sub(line, i + 1, i + 1) == "-" then
+				local eq = string.match(line, "^%[(=*)%[", i + 2)
+				if eq then
+					long = { level = #eq, comment = true, text = {} }
+					i = i + 4 + #eq
+				else
+					comment = string.sub(line, i + 2)
+					return table.concat(code), comment, nil
+				end
+			elseif c == "[" and string.match(line, "^%[=*%[", i) then
+				local eq = string.match(line, "^%[(=*)%[", i)
+				long = { level = #eq, comment = false, text = {} }
+				table.insert(code, string.sub(line, i, i + #eq + 1))
+				i = i + 2 + #eq
+			else
+				table.insert(code, c)
+				i = i + 1
+			end
+		end
+	end
+	return table.concat(code), comment, long
 end
-local function neutralEffect(e)
-	if not SETTINGS.NoTint then return end
-	pcall(function()
-		if e:IsA("ColorCorrectionEffect") then
-			local function fix()
-				local t = e.TintColor
-				if tinted(t) then
-					say("cc" .. e.Name, string.format("%s's tint (%d, %d, %d) made white", e:GetFullName(),
-						t.R * 255, t.G * 255, t.B * 255))
-					write(e, "TintColor", Color3.new(1, 1, 1))
+
+local function trim(s) return (string.gsub(s, "^%s+", ""):gsub("%s+$", "")) end
+local function braces(code)
+	local stripped = string.gsub(code, '"[^"]*"', ""):gsub("'[^']*'", "")
+	local _, opens = string.gsub(stripped, "{", "")
+	local _, closes = string.gsub(stripped, "}", "")
+	return opens, closes
+end
+
+-- the items of an inline table, split at its own commas (not those inside ( ) or quotes)
+local function splitTop(inner)
+	local items, cur, depth, q = {}, {}, 0, nil
+	for i = 1, #inner do
+		local c = string.sub(inner, i, i)
+		if q then
+			if c == q then q = nil end
+			table.insert(cur, c)
+		elseif c == '"' or c == "'" then
+			q = c
+			table.insert(cur, c)
+		elseif c == "(" or c == "{" then
+			depth = depth + 1
+			table.insert(cur, c)
+		elseif c == ")" or c == "}" then
+			depth = depth - 1
+			table.insert(cur, c)
+		elseif c == "," and depth == 0 then
+			table.insert(items, table.concat(cur))
+			cur = {}
+		else
+			table.insert(cur, c)
+		end
+	end
+	table.insert(items, table.concat(cur))
+	return items
+end
+
+local function parseScript(script, src, where)
+	local rec = { segs = {} }
+	local stack = {}
+	local long = nil
+	local seenFunction = false
+	local pending = {} -- comment lines just above
+	local count = {}
+	local lineNo = 0
+	local notesTaken = false
+	local function inConfig()
+		return stack[1] ~= nil and stack[1].root
+	end
+	local function newOption(path, key, raw, comment)
+		local pathText = table.concat(path, ".")
+		local id = where .. "|" .. pathText .. "." .. key
+		count[id] = (count[id] or 0) + 1
+		if count[id] > 1 then id = id .. "#" .. count[id] end
+		local help = {}
+		for _, c in ipairs(pending) do table.insert(help, c) end
+		if comment and trim(comment) ~= "" then table.insert(help, trim(comment)) end
+		local opt = {
+			id = id, key = key, section = pathText ~= "" and pathText or where, default = raw, value = raw,
+			kind = kindOf(raw), help = table.concat(help, " "), source = "script",
+		}
+		table.insert(OPTIONS, opt)
+		return opt
+	end
+	local function pathNow()
+		local p = {}
+		for _, f in ipairs(stack) do if f.name ~= "" then table.insert(p, f.name) end end
+		return p
+	end
+	for line in string.gmatch(src .. "\n", "([^\n]*)\n") do
+		lineNo = lineNo + 1
+		local wasLong = long
+		local code, comment, nowLong = scanLine(line, long)
+		long = nowLong
+		local segs = { line }
+		local t = trim(code)
+		if wasLong then
+			-- (inside a long comment / string: a note, not code)
+			if wasLong.comment and not notesTaken and #stack == 0 then
+				local txt = trim(table.concat(wasLong.text, "\n"))
+				if not long and txt ~= "" then table.insert(NOTES, txt) end
+			end
+			if not long then wasLong.text = {} end
+		elseif long and long.comment and t == "" then
+			-- (a long comment starts here: read on)
+		elseif t == "" then
+			if comment and #stack > 0 then table.insert(pending, trim(comment))
+			elseif comment and #stack == 0 and not seenFunction and not notesTaken then
+				table.insert(NOTES, trim(comment))
+			else pending = {} end
+		else
+			local indent = string.match(code, "^(%s*)")
+			local name = string.match(t, "^local%s+([%a_][%w_]*)%s*=%s*{$") or string.match(t, "^([%a_][%w_]*)%s*=%s*{$")
+				or string.match(t, "^%[[\"']([^\"']+)[\"']%]%s*=%s*{$") or (t == "return {" and "settings") or nil
+			if name then
+				table.insert(stack, { name = name, root = (#stack == 0 and #indent == 0) or (stack[1] ~= nil and stack[1].root) })
+				pending = {}
+			elseif string.match(t, "^}%s*[,;%)]?$") then
+				table.remove(stack)
+				if #stack == 0 then seenFunction = true end
+				pending = {}
+			else
+				local handled = false
+				if inConfig() then
+					-- an inline table: Key = { A = 1, B = true },
+					local before, key, eq, inner, after = string.match(code, "^(%s*)([%a_][%w_]*)(%s*=%s*{)(.*)(}%s*,?%s*)$")
+					if key and string.find(inner, "=", 1, true) then
+						segs = { before .. key .. eq }
+						local path = pathNow()
+						table.insert(path, key)
+						local first = true
+						for _, item in ipairs(splitTop(inner)) do
+							if not first then table.insert(segs, ",") end
+							first = false
+							local ib, ik, ie, iv, it = string.match(item, "^(%s*)([%a_][%w_]*)(%s*=%s*)(.-)(%s*)$")
+							if ik and isLiteral(iv) then
+								table.insert(segs, ib .. ik .. ie)
+								table.insert(segs, newOption(path, ik, iv, nil))
+								table.insert(segs, it)
+							else
+								table.insert(segs, item)
+							end
+						end
+						table.insert(segs, after .. (comment and ("--" .. comment) or ""))
+						handled = true
+					else
+						local b2, k2, e2, v2, a2 = string.match(code, "^(%s*)([%a_][%w_]*)(%s*=%s*)(.-)(%s*[,;]?%s*)$")
+						if not k2 then
+							b2, k2, e2, v2, a2 = string.match(code, "^(%s*%[[\"'])([^\"']+)([\"']%]%s*=%s*)(.-)(%s*[,;]?%s*)$")
+						end
+						if k2 and isLiteral(v2) then
+							local opt = newOption(pathNow(), k2, v2, comment)
+							segs = { b2 .. k2 .. e2, opt, a2 .. (comment and ("--" .. comment) or "") }
+							handled = true
+						end
+					end
+				elseif #stack == 0 and not seenFunction then
+					local b3, k3, e3, v3, a3 = string.match(code, "^(%s*local%s+)([%a_][%w_]*)(%s*=%s*)(.-)(%s*;?%s*)$")
+					if k3 and isLiteral(v3) then
+						local opt = newOption({}, k3, v3, comment)
+						segs = { b3 .. k3 .. e3, opt, a3 .. (comment and ("--" .. comment) or "") }
+						handled = true
+					end
+				end
+				-- (plain "local X = value" lines count as options only at the top, before its code starts: a function, a
+				-- line that isn't a "local", or the end of its settings table)
+				if #stack == 0 and (string.find(t, "function", 1, true) or not string.match(t, "^local%s")) then
+					seenFunction = true
+					notesTaken = true
+				end
+				if not handled then
+					local opens, closes = braces(code)
+					for _ = 1, opens do table.insert(stack, { name = "", root = stack[1] ~= nil and stack[1].root }) end
+					for _ = 1, closes do table.remove(stack) end
+				end
+				pending = {}
+			end
+			if #stack > 0 then notesTaken = true end
+		end
+		table.insert(rec.segs, segs)
+	end
+	PARSED[script] = rec
+end
+
+-- the script's source again, with the values picked put in
+local function buildSource(rec)
+	local out = {}
+	for i, segs in ipairs(rec.segs) do
+		local parts = {}
+		for _, seg in ipairs(segs) do
+			if type(seg) == "table" then table.insert(parts, seg.value) else table.insert(parts, seg) end
+		end
+		out[i] = table.concat(parts)
+	end
+	return table.concat(out, "\n")
+end
+function patchFor(run, s, src)
+	local pristine = (run.pristineOf and run.pristineOf[s]) or s
+	local rec = PARSED[pristine]
+	if not rec then return src end
+	return buildSource(rec)
+end
+
+-- a value written the Lua way (for value objects and attributes)
+local function toLiteral(v)
+	local t = typeof(v)
+	if t == "boolean" or t == "number" then return tostring(v) end
+	if t == "string" then return string.format("%q", v) end
+	if t == "EnumItem" then return tostring(v) end
+	if t == "Color3" then return string.format("Color3.fromRGB(%d, %d, %d)", v.R * 255 + 0.5, v.G * 255 + 0.5, v.B * 255 + 0.5) end
+	if t == "BrickColor" then return string.format("BrickColor.new(%q)", v.Name) end
+	if t == "Vector3" then return string.format("Vector3.new(%g, %g, %g)", v.X, v.Y, v.Z) end
+	return nil
+end
+local function evalLiteral(raw)
+	local fn = loadstring("return " .. raw)
+	if not fn then return false, nil end
+	return pcall(fn)
+end
+
+local function relPath(obj, root)
+	local names = {}
+	local o = obj
+	while o and o ~= root do
+		table.insert(names, 1, o.Name)
+		o = o.Parent
+	end
+	return table.concat(names, ".")
+end
+
+local function sourceOfPristine(s)
+	local hit = Env.__RelegacySources[s]
+	if hit then return hit end
+	local ok, src = pcall(function() return s.Source end)
+	if ok and type(src) == "string" and src ~= "" then Env.__RelegacySources[s] = src return src end
+	if decompile then
+		local ok2, dec = pcall(decompile, s)
+		if ok2 and type(dec) == "string" and dec ~= "" then Env.__RelegacySources[s] = dec return dec end
+	end
+	return nil
+end
+
+local VALUE_CLASSES = { BoolValue = true, NumberValue = true, IntValue = true, StringValue = true, Color3Value = true,
+	BrickColorValue = true, Vector3Value = true }
+
+local function readOptions(pristine)
+	OPTIONS, PARSED, NOTES = {}, {}, {}
+	local scripts, unread = 0, 0
+	local list = pristine:GetDescendants()
+	-- (its main script first: its settings are what its video shows)
+	table.sort(list, function(a, b)
+		local ma = a:IsA("LocalScript") and string.find(string.lower(a.Name), "relegacy", 1, true) ~= nil
+		local mb = b:IsA("LocalScript") and string.find(string.lower(b.Name), "relegacy", 1, true) ~= nil
+		if ma ~= mb then return ma end
+		return false
+	end)
+	for _, d in ipairs(list) do
+		if d:IsA("LuaSourceContainer") then
+			local src = sourceOfPristine(d)
+			if src then
+				scripts = scripts + 1
+				parseScript(d, src, relPath(d, pristine))
+			else
+				unread = unread + 1
+			end
+		end
+	end
+	for _, d in ipairs(pristine:GetDescendants()) do
+		if VALUE_CLASSES[d.ClassName] then
+			local raw = toLiteral(d.Value)
+			if raw then
+				if d:IsA("StringValue") and string.find(string.lower(d.Name), "readme", 1, true) then
+					table.insert(NOTES, d.Value)
+				else
+					local where = relPath(d.Parent, pristine)
+					table.insert(OPTIONS, { id = "value|" .. relPath(d, pristine), key = d.Name,
+						section = where ~= "" and where or "values", default = raw, value = raw, kind = kindOf(raw),
+						help = d.ClassName, source = "value", target = d })
 				end
 			end
-			fix()
-			table.insert(guardConns, e:GetPropertyChangedSignal("TintColor"):Connect(fix))
 		end
-	end)
+		local okA, attrs = pcall(function() return d:GetAttributes() end)
+		if okA and type(attrs) == "table" then
+			for name, v in pairs(attrs) do
+				local raw = toLiteral(v)
+				if raw then
+					table.insert(OPTIONS, { id = "attr|" .. relPath(d, pristine) .. "@" .. name, key = name,
+						section = relPath(d, pristine) .. " (attributes)", default = raw, value = raw, kind = kindOf(raw),
+						help = "attribute", source = "attr", target = d, attr = name })
+				end
+			end
+		end
+	end
+	return scripts, unread
 end
-local LIGHT_COLOURS = { "Ambient", "OutdoorAmbient", "ColorShift_Top", "ColorShift_Bottom", "FogColor" }
--- (the model's start: what is added to Lighting then is the model's)
-Env.__RelegacyStartWindow = Env.__RelegacyStartWindow or 0
+
+-- (value objects and attributes: put on the run's own copy of the model)
+local function applyObjectOptions(run)
+	for _, opt in ipairs(OPTIONS) do
+		if opt.source ~= "script" then
+			local target = run.cloneOf and run.cloneOf[opt.target] or opt.target
+			local ok, v = evalLiteral(opt.value)
+			if ok and target then
+				pcall(function()
+					if opt.source == "value" then target.Value = v else target:SetAttribute(opt.attr, v) end
+				end)
+			end
+		end
+	end
+end
+
+----------------------------------------------------------------------------------------------------
+-- STARTING THE MODEL (a run)
+----------------------------------------------------------------------------------------------------
+Env.__RelegacyStartWindow = 0
 local function inStart()
 	return os.clock() < Env.__RelegacyStartWindow
 end
-local function liveRun()
-	local run = Env.__RelegacyRun
-	if run and run.alive then return run end
-	return nil
-end
-local function watchLighting()
-	local cam = workspace.CurrentCamera
-	for _, parent in ipairs({ Lighting, cam }) do
-		if parent then
-			table.insert(guardConns, parent.ChildAdded:Connect(function(child)
-				local run = liveRun()
-				if not run or not inStart() or isOurs(child) then return end
-				if child:IsA("PostEffect") or child:IsA("Sky") or child:IsA("Atmosphere") or child:IsA("Clouds") then
-					run.children[child] = true
-					realTask.defer(neutralEffect, child)
-				end
-			end))
-		end
-	end
-	for _, prop in ipairs(LIGHT_COLOURS) do
-		table.insert(guardConns, Lighting:GetPropertyChangedSignal(prop):Connect(function()
-			if ourValue(prop) then return end
-			-- (with the video's lighting on, every Lighting colour is meant grey: kept so all along; else only the
-			-- model's start, so the game's own coloured lighting stays)
-			if not SETTINGS.NoTint or not (SETTINGS.VideoLighting or (liveRun() and inStart())) then return end
-			local c = Lighting[prop]
-			if typeof(c) == "Color3" and tinted(c) then
-				say(prop, string.format("Lighting.%s set to (%d, %d, %d): made grey", prop, c.R * 255, c.G * 255, c.B * 255))
-				write(Lighting, prop, grey(c))
-			end
-		end))
-	end
-end
 
-local function cleanupLighting()
-	for _, c in ipairs(guardConns) do pcall(function() c:Disconnect() end) end
-	guardConns = {}
-	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
-	conns = {}
-	for prop, box in pairs(saved) do write(Lighting, prop, box[1]) end
-	saved = {}
-	for _, v in ipairs(addedEffects) do pcall(function() v:Destroy() end) end
-	addedEffects = {}
-	for _, pair in ipairs(removedEffects) do pcall(function() pair[1].Parent = pair[2] end) end
-	removedEffects = {}
-end
-
-----------------------------------------------------------------------------------------------------
--- STARTING THE MODEL (a new run)
-----------------------------------------------------------------------------------------------------
 local function loadPristine()
 	local cached = Env.__RelegacyPristine
 	if cached then return cached end
 	local ok, objects = pcall(function() return game:GetObjects("rbxassetid://" .. ASSET_ID) end)
 	if not ok or type(objects) ~= "table" or #objects == 0 then
-		warn("[Relegacy] couldn't load the model from the Creator Store: " .. tostring(objects))
-		return nil
+		return nil, tostring(objects)
 	end
 	local folder = realInstance.new("Folder")
 	folder.Name = "Relegacy"
@@ -804,14 +886,11 @@ local function loadPristine()
 	return folder
 end
 
-local function startModel(run)
+local onRunState -- (the window: told when a run starts and stops)
+
+local function startModel(run, pristine)
 	run.threads[coroutine.running()] = true
 	installHook()
-	local pristine = loadPristine()
-	if not pristine then
-		stopRun(run, "no model")
-		return
-	end
 	if not run.alive then return end
 
 	-- every part as it is now, before the model changes it (a few thousand a frame)
@@ -838,13 +917,18 @@ local function startModel(run)
 	if not okC or not holder then holder = pristine end
 	run.holder = holder
 	run.pristineOf = setmetatable({}, { __mode = "k" })
+	run.cloneOf = setmetatable({}, { __mode = "k" })
 	local pd, hd = pristine:GetDescendants(), holder:GetDescendants()
 	if holder ~= pristine and #pd == #hd then
-		for i, d in ipairs(hd) do run.pristineOf[d] = pd[i] end
+		for i, d in ipairs(hd) do
+			run.pristineOf[d] = pd[i]
+			run.cloneOf[pd[i]] = d
+		end
 	end
+	applyObjectOptions(run)
 	local mains = {}
 	for _, d in ipairs(hd) do
-		table.insert(run.holderItems, d)
+		if holder ~= pristine then table.insert(run.holderItems, d) end
 		local sig = sigOf(d)
 		if sig then run.templateSigs[sig] = true end
 		if d:IsA("LocalScript") or (d:IsA("Script") and d.RunContext == Enum.RunContext.Client) then
@@ -857,6 +941,7 @@ local function startModel(run)
 	if #mains == 0 then
 		warn("[Relegacy] the model has no client script to run")
 		stopRun(run, "no script")
+		if onRunState then onRunState() end
 		return
 	end
 
@@ -875,15 +960,36 @@ local function startModel(run)
 	table.insert(run.ownConns, workspace.DescendantAdded:Connect(added))
 	table.insert(run.ownConns, Lighting.DescendantAdded:Connect(added))
 	table.insert(run.ownConns, Lighting.Changed:Connect(function(prop)
-		if not inStart() or not run.lightBase[prop] or ourValue(prop) then return end
-		run.lightChanged[prop] = true
+		if inStart() and run.lightBase[prop] then run.lightChanged[prop] = true end
 	end))
+	for _, parent in ipairs({ Lighting, workspace.CurrentCamera }) do
+		if parent then
+			table.insert(run.ownConns, parent.ChildAdded:Connect(function(child)
+				if not run.alive or not inStart() then return end
+				if child:IsA("PostEffect") or child:IsA("Sky") or child:IsA("Atmosphere") or child:IsA("Clouds") then
+					run.children[child] = true
+				end
+			end))
+		end
+	end
 	table.insert(run.ownConns, Lighting.ChildRemoved:Connect(function(child)
-		if not inStart() or ourRemoved[child] or isOurs(child) or run.children[child] or run.created[child] then return end
+		if not inStart() or run.children[child] or run.created[child] then return end
 		table.insert(run.lightRemoved, child)
 	end))
 
 	Env.__RelegacyStartWindow = os.clock() + 20
+	-- (its scripts can't be read in this executor: they run as they are, as Roblox runs them, under your PlayerScripts;
+	-- your options can't be put in then, and turning it off destroys them, which stops them)
+	if not sourceOf(run, mains[1]) and holder ~= pristine then
+		local player = Players.LocalPlayer
+		local home = player:FindFirstChildOfClass("PlayerScripts") or player:FindFirstChildOfClass("PlayerGui")
+		holder.Parent = home
+		for _, s in ipairs(mains) do pcall(function() s.Enabled = true end) end
+		run.started = true
+		print("[Relegacy] started " .. mains[1].Name .. " as it is (its source can't be read here, so the options can't be put in)")
+		if onRunState then onRunState() end
+		return
+	end
 	Env.__RelegacyOnConnect = runOfFunction
 	for _, s in ipairs(mains) do
 		realTask.spawn(function()
@@ -892,67 +998,482 @@ local function startModel(run)
 			if not okRun and run.alive then warn("[Relegacy] " .. s.Name .. ": " .. tostring(err)) end
 		end)
 	end
-	realTask.delay(2, function()
-		if not run.alive then return end
-		local parts = {}
-		for k, v in pairs(run.found) do table.insert(parts, k .. " = " .. tostring(v)) end
-		print("[Relegacy] started " .. mains[1].Name .. " (" .. count .. " parts noted to put back); its settings found and set: "
-			.. (#parts > 0 and table.concat(parts, ", ") or "none")
-			.. (Env.__RelegacySignalHook and "" or " (no signal hook in this executor: its events are found by getconnections when it stops)"))
-		-- (no technology setting in the model: Lighting.Technology itself)
-		if run.found.Technology == nil then
-			local tech
-			pcall(function() tech = Enum.Technology[SETTINGS.Technology] end)
-			if tech then
-				setTech(tech)
-				print("[Relegacy] technology: Lighting.Technology set to " .. tostring(SETTINGS.Technology)
-					.. " (now " .. tostring(getTech()) .. ")")
-			end
+	run.started = true
+	print("[Relegacy] started " .. mains[1].Name .. " (" .. count .. " parts noted to put back when it's turned off)"
+		.. (Env.__RelegacySignalHook and "" or " (no signal hook in this executor: its events are found with getconnections when it stops)"))
+	if onRunState then onRunState() end
+end
+
+----------------------------------------------------------------------------------------------------
+-- YOUR CHOICES (RelegacyOptions.json)
+----------------------------------------------------------------------------------------------------
+local savedChoices = { enabled = false, values = {} }
+pcall(function()
+	if isfile and readfile and isfile(SAVE_FILE) then
+		local data = HttpService:JSONDecode(readfile(SAVE_FILE))
+		if type(data) == "table" then
+			savedChoices.enabled = data.enabled == true
+			if type(data.values) == "table" then savedChoices.values = data.values end
 		end
+	end
+end)
+local function saveChoices()
+	local values = {}
+	for _, opt in ipairs(OPTIONS) do
+		if opt.value ~= opt.default then values[opt.id] = opt.value end
+	end
+	-- (choices for options this version of the model doesn't have are kept too)
+	for id, v in pairs(savedChoices.values) do
+		local known = false
+		for _, opt in ipairs(OPTIONS) do if opt.id == id then known = true break end end
+		if not known then values[id] = v end
+	end
+	savedChoices.values = values
+	pcall(function()
+		if writefile then writefile(SAVE_FILE, HttpService:JSONEncode(savedChoices)) end
 	end)
 end
 
 ----------------------------------------------------------------------------------------------------
--- THIS RUN OF THE SCRIPT: the model kept (same settings) or started again (changed), then the lighting redone
+-- ON / OFF / RESTART
 ----------------------------------------------------------------------------------------------------
--- (a stop still putting parts back: waited for, so the next start notes them as they really are)
-do local waited = 0 while (Env.__RelegacyStopping or 0) > 0 and waited < 10 do waited = waited + realTask.wait() end end
-local prev = Env.__RelegacyRun
-local key = modelKey()
-if prev and prev.alive and prev.key ~= key then
-	stopRun(prev, "its settings changed")
-	prev = nil
-end
--- (an older version of this script: its own cleanup)
-if type(Env.__RelegacyCleanup) == "function" then pcall(Env.__RelegacyCleanup) end
-Env.__RelegacyModelStarted = nil
+local enabled = false
+local pristineModel = nil
+local currentRun = nil
+local restartToken = 0
 
-applyLighting()
-watchLighting()
-local run = (prev and prev.alive) and prev or nil
-if run then
-	for child in pairs(run.children) do
-		if child.Parent then neutralEffect(child) end
-	end
-	print("[Relegacy] lighting updated (Relegacy itself kept running: its own settings didn't change)")
-else
-	run = newRun()
-	Env.__RelegacyRun = run
-	realTask.spawn(startModel, run)
+local function stopCurrent(why)
+	local list = {}
+	for _, r in pairs(Env.__RelegacyRuns) do table.insert(list, r) end
+	for _, r in ipairs(list) do stopRun(r, why) end
+	currentRun = nil
+	Env.__RelegacyOnConnect = nil
 end
+local function startCurrent()
+	if not pristineModel or not enabled then return end
+	local waited = 0
+	while (Env.__RelegacyStopping or 0) > 0 and waited < 10 do waited = waited + realTask.wait() end
+	if not enabled then return end
+	currentRun = newRun()
+	Env.__RelegacyRun = currentRun
+	realTask.spawn(startModel, currentRun, pristineModel)
+end
+local function restartSoon()
+	restartToken = restartToken + 1
+	local token = restartToken
+	realTask.delay(0.6, function()
+		if token ~= restartToken or not enabled then return end
+		stopCurrent("an option changed")
+		startCurrent()
+	end)
+end
+
+Env.__RelegacyStop = function()
+	enabled = false
+	restartToken = restartToken + 1
+	stopCurrent("turned off")
+end
+
+----------------------------------------------------------------------------------------------------
+-- THE WINDOW (Bloxy's look: dark panel, gold titles, Arial Bold)
+----------------------------------------------------------------------------------------------------
+local GOLD = Color3.fromRGB(255, 220, 120)
+local BUTTON = Color3.fromRGB(70, 70, 70)
+local STROKE = Color3.fromRGB(160, 160, 160)
+local ON_BG = Color3.fromRGB(30, 140, 30)
+local ON_STROKE = Color3.fromRGB(80, 220, 80)
+local FONT = Enum.Font.ArialBold
+local FONT_PLAIN = Enum.Font.Arial
+
+local function corner(obj, r)
+	local c = realInstance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r or 6)
+	c.Parent = obj
+	return c
+end
+local function stroke(obj, color)
+	local s = realInstance.new("UIStroke")
+	s.Color = color or STROKE
+	s.Thickness = 1
+	s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	s.Parent = obj
+	return s
+end
+local function label(parent, text, size, color, font)
+	local l = realInstance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.Text = text
+	l.TextSize = size or 14
+	l.TextColor3 = color or Color3.new(1, 1, 1)
+	l.Font = font or FONT
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Parent = parent
+	return l
+end
+local function button(parent, text, w, h)
+	local b = realInstance.new("TextButton")
+	b.Size = UDim2.new(0, w, 0, h)
+	b.BackgroundColor3 = BUTTON
+	b.Text = text
+	b.TextSize = 14
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = FONT
+	b.AutoButtonColor = true
+	b.Parent = parent
+	corner(b, 6)
+	local s = stroke(b)
+	return b, s
+end
+
+local gui = realInstance.new("ScreenGui")
+gui.Name = "RelegacyOptions"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.DisplayOrder = 60
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+local parented = false
+if gethui then parented = pcall(function() gui.Parent = gethui() end) end
+if not parented then parented = pcall(function() gui.Parent = game:GetService("CoreGui") end) end
+if not parented then
+	local player = Players.LocalPlayer
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+Env.__RelegacyGui = gui
+
+local camera = workspace.CurrentCamera
+local small = camera and camera.ViewportSize.X < 700
+local W, H = 320, small and 300 or 420
+
+local panel = realInstance.new("Frame")
+panel.Name = "Panel"
+panel.Size = UDim2.new(0, W, 0, H)
+panel.Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2)
+panel.BackgroundColor3 = Color3.new(0, 0, 0)
+panel.BackgroundTransparency = 0.35
+panel.Active = true
+panel.Parent = gui
+corner(panel, 6)
+stroke(panel)
+
+local title = label(panel, "relegacy", 18, GOLD)
+title.Position = UDim2.new(0, 10, 0, 6)
+title.Size = UDim2.new(1, -60, 0, 22)
+local line = realInstance.new("Frame")
+line.BorderSizePixel = 0
+line.BackgroundColor3 = GOLD
+line.BackgroundTransparency = 0.5
+line.Position = UDim2.new(0, 10, 0, 30)
+line.Size = UDim2.new(1, -20, 0, 1)
+line.Parent = panel
+
+local hideBtn = button(panel, "-", 24, 22)
+hideBtn.Position = UDim2.new(1, -32, 0, 6)
+
+local status = label(panel, "loading the model from the Creator Store...", 12, Color3.fromRGB(200, 200, 200), FONT_PLAIN)
+status.Position = UDim2.new(0, 10, 0, 34)
+status.Size = UDim2.new(1, -20, 0, 16)
+status.TextTruncate = Enum.TextTruncate.AtEnd
+
+local onBtn, onStroke = button(panel, "off", 64, 26)
+onBtn.Position = UDim2.new(0, 10, 0, 54)
+local defaultsBtn = button(panel, "defaults", 80, 26)
+defaultsBtn.Position = UDim2.new(0, 82, 0, 54)
+local notesBtn = button(panel, "notes", 64, 26)
+notesBtn.Position = UDim2.new(0, 170, 0, 54)
+
+local scroll = realInstance.new("ScrollingFrame")
+scroll.Position = UDim2.new(0, 6, 0, 88)
+scroll.Size = UDim2.new(1, -12, 1, -94)
+scroll.BackgroundTransparency = 1
+scroll.BorderSizePixel = 0
+scroll.ScrollBarThickness = 4
+scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
+scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scroll.Parent = panel
+local listLayout = realInstance.new("UIListLayout")
+listLayout.SortOrder = Enum.SortOrder.LayoutOrder
+listLayout.Padding = UDim.new(0, 2)
+listLayout.Parent = scroll
+
+-- the notes (the model's own comments / README)
+local notesFrame = realInstance.new("ScrollingFrame")
+notesFrame.Position = scroll.Position
+notesFrame.Size = scroll.Size
+notesFrame.BackgroundTransparency = 1
+notesFrame.BorderSizePixel = 0
+notesFrame.ScrollBarThickness = 4
+notesFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+notesFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+notesFrame.Visible = false
+notesFrame.Parent = panel
+local notesText = label(notesFrame, "", 12, Color3.fromRGB(220, 220, 220), FONT_PLAIN)
+notesText.Size = UDim2.new(1, -10, 0, 0)
+notesText.AutomaticSize = Enum.AutomaticSize.Y
+notesText.TextWrapped = true
+notesText.TextYAlignment = Enum.TextYAlignment.Top
+
+-- the small button that brings the window back
+local reopen = button(gui, "relegacy", 80, 26)
+reopen.Position = UDim2.new(0, 8, 0.5, 60)
+reopen.Visible = false
+hideBtn.MouseButton1Click:Connect(function() panel.Visible = false reopen.Visible = true end)
+reopen.MouseButton1Click:Connect(function() panel.Visible = true reopen.Visible = false end)
+
+-- dragged by its title (mouse or touch)
+do
+	local dragging, startPos, startInput
+	panel.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			local y = input.Position.Y - panel.AbsolutePosition.Y
+			if y <= 32 then
+				dragging = input
+				startPos = panel.Position
+				startInput = input.Position
+			end
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if not dragging then return end
+		if input == dragging or input.UserInputType == Enum.UserInputType.MouseMovement then
+			local d = input.Position - startInput
+			panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input == dragging or input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = nil end
+	end)
+end
+
+local function setOnLook()
+	onBtn.Text = enabled and "on" or "off"
+	onBtn.BackgroundColor3 = enabled and ON_BG or BUTTON
+	onStroke.Color = enabled and ON_STROKE or STROKE
+end
+
+local order = 0
+local function nextOrder() order = order + 1 return order end
+local controls = {}
+
+local function heading(text)
+	local f = realInstance.new("Frame")
+	f.BackgroundTransparency = 1
+	f.Size = UDim2.new(1, -6, 0, 24)
+	f.LayoutOrder = nextOrder()
+	f.Parent = scroll
+	local l = label(f, string.upper(text), 11, GOLD)
+	l.Position = UDim2.new(0, 4, 0, 6)
+	l.Size = UDim2.new(1, -8, 0, 14)
+	l.TextTruncate = Enum.TextTruncate.AtEnd
+	local ln = realInstance.new("Frame")
+	ln.BorderSizePixel = 0
+	ln.BackgroundColor3 = GOLD
+	ln.BackgroundTransparency = 0.5
+	ln.Position = UDim2.new(0, 4, 0, 22)
+	ln.Size = UDim2.new(1, -8, 0, 1)
+	ln.Parent = f
+end
+
+local function optionChanged(opt)
+	saveChoices()
+	if enabled then
+		status.Text = opt.key .. " = " .. opt.value .. ": starting it again with it..."
+		restartSoon()
+	end
+end
+
+local function enumItems(raw)
+	local typeName = string.match(raw, "^Enum%.(%w+)%.")
+	local items = {}
+	pcall(function()
+		for _, item in ipairs(Enum[typeName]:GetEnumItems()) do table.insert(items, "Enum." .. typeName .. "." .. item.Name) end
+	end)
+	return items
+end
+
+local function optionRow(opt)
+	local row = realInstance.new("Frame")
+	row.BackgroundTransparency = 1
+	row.Size = UDim2.new(1, -6, 0, 30)
+	row.AutomaticSize = Enum.AutomaticSize.Y
+	row.LayoutOrder = nextOrder()
+	row.Parent = scroll
+	local name = label(row, opt.key, 14, Color3.new(1, 1, 1))
+	name.Position = UDim2.new(0, 6, 0, 0)
+	name.Size = UDim2.new(0.5, -6, 0, 28)
+	name.TextTruncate = Enum.TextTruncate.AtEnd
+	local control
+	local function refresh() end
+	if opt.kind == "bool" then
+		control = button(row, "", 22, 22)
+		control.Position = UDim2.new(1, -30, 0, 3)
+		function refresh() control.Text = opt.value == "true" and "✓" or "" end
+		control.MouseButton1Click:Connect(function()
+			opt.value = opt.value == "true" and "false" or "true"
+			refresh()
+			optionChanged(opt)
+		end)
+	elseif opt.kind == "enum" then
+		local items = enumItems(opt.default)
+		control = button(row, "", 140, 22)
+		control.Position = UDim2.new(1, -146, 0, 3)
+		control.TextSize = 12
+		control.TextTruncate = Enum.TextTruncate.AtEnd
+		function refresh() control.Text = string.match(opt.value, "([%w]+)$") or opt.value end
+		control.MouseButton1Click:Connect(function()
+			if #items == 0 then return end
+			local at = 0
+			for i, v in ipairs(items) do if v == opt.value then at = i end end
+			opt.value = items[at % #items + 1]
+			refresh()
+			optionChanged(opt)
+		end)
+	else
+		control = realInstance.new("TextBox")
+		control.Size = UDim2.new(0, 140, 0, 22)
+		control.Position = UDim2.new(1, -146, 0, 3)
+		control.BackgroundColor3 = BUTTON
+		control.TextColor3 = Color3.new(1, 1, 1)
+		control.Font = FONT_PLAIN
+		control.TextSize = 12
+		control.ClearTextOnFocus = false
+		control.TextTruncate = Enum.TextTruncate.AtEnd
+		control.Parent = row
+		corner(control, 6)
+		stroke(control)
+		function refresh() control.Text = opt.value end
+		control.FocusLost:Connect(function()
+			local text = trim(control.Text)
+			if text == "" then text = "nil" end
+			if text == opt.value then refresh() return end
+			local okC = loadstring("return " .. text) ~= nil
+			if not okC then
+				status.Text = "not a Lua value: " .. text
+				refresh()
+				return
+			end
+			opt.value = text
+			refresh()
+			optionChanged(opt)
+		end)
+	end
+	refresh()
+	controls[opt] = refresh
+	if opt.help and opt.help ~= "" then
+		local help = label(row, opt.help, 11, Color3.fromRGB(180, 180, 180), FONT_PLAIN)
+		help.Position = UDim2.new(0, 6, 0, 28)
+		help.Size = UDim2.new(1, -12, 0, 0)
+		help.AutomaticSize = Enum.AutomaticSize.Y
+		help.TextWrapped = true
+		help.TextYAlignment = Enum.TextYAlignment.Top
+	end
+end
+
+local function buildList()
+	for _, c in ipairs(scroll:GetChildren()) do
+		if not c:IsA("UIListLayout") then c:Destroy() end
+	end
+	controls = {}
+	local lastSection = nil
+	for _, opt in ipairs(OPTIONS) do
+		if opt.section ~= lastSection then
+			heading(opt.section)
+			lastSection = opt.section
+		end
+		optionRow(opt)
+	end
+	if #OPTIONS == 0 then
+		local l = label(scroll, "no options found in the model (it runs with its own settings)", 12,
+			Color3.fromRGB(200, 200, 200), FONT_PLAIN)
+		l.Size = UDim2.new(1, -10, 0, 30)
+		l.TextWrapped = true
+	end
+end
+
+function onRunState()
+	local run = Env.__RelegacyRun
+	if enabled and run and run.alive and run.started then
+		status.Text = "on: running with " .. #OPTIONS .. " options as shown"
+	elseif enabled then
+		status.Text = "starting..."
+	else
+		status.Text = "off"
+	end
+end
+
+onBtn.MouseButton1Click:Connect(function()
+	if not pristineModel then return end
+	enabled = not enabled
+	savedChoices.enabled = enabled
+	saveChoices()
+	setOnLook()
+	restartToken = restartToken + 1
+	if enabled then
+		status.Text = "starting..."
+		realTask.spawn(startCurrent)
+	else
+		status.Text = "turning off: putting everything back..."
+		realTask.spawn(function()
+			stopCurrent("turned off")
+			onRunState()
+		end)
+	end
+end)
+defaultsBtn.MouseButton1Click:Connect(function()
+	local changed = false
+	for _, opt in ipairs(OPTIONS) do
+		if opt.value ~= opt.default then
+			opt.value = opt.default
+			changed = true
+			if controls[opt] then controls[opt]() end
+		end
+	end
+	savedChoices.values = {}
+	if changed then optionChanged({ key = "every option", value = "the model's own" }) else saveChoices() end
+end)
+notesBtn.MouseButton1Click:Connect(function()
+	notesFrame.Visible = not notesFrame.Visible
+	scroll.Visible = not notesFrame.Visible
+	notesBtn.BackgroundColor3 = notesFrame.Visible and ON_BG or BUTTON
+end)
+setOnLook()
 
 Env.__RelegacyCleanup = function()
-	cleanupLighting()
+	pcall(Env.__RelegacyStop)
+	pcall(function() gui:Destroy() end)
+	Env.__RelegacyGui = nil
 	Env.__RelegacyCleanup = nil
 end
 
--- turning it off (Hammer's untick): the model stopped and what it did put back, then the lighting back
-Env.__RelegacyStop = function()
-	local list = {}
-	for _, r in pairs(Env.__RelegacyRuns) do table.insert(list, r) end
-	for _, r in ipairs(list) do stopRun(r, "turned off") end
-	if Env.__RelegacyRun then stopRun(Env.__RelegacyRun, "turned off") end
-	Env.__RelegacyRun = nil
-	Env.__RelegacyOnConnect = nil
-	if type(Env.__RelegacyCleanup) == "function" then pcall(Env.__RelegacyCleanup) end
-end
+----------------------------------------------------------------------------------------------------
+-- LOADING: the model, its options, your choices; then on if it was on last time
+----------------------------------------------------------------------------------------------------
+realTask.spawn(function()
+	local pristine, err = loadPristine()
+	if not pristine then
+		status.Text = "couldn't load the model (GetObjects): " .. tostring(err)
+		warn("[Relegacy] couldn't load the model from the Creator Store: " .. tostring(err))
+		return
+	end
+	local scripts, unread = readOptions(pristine)
+	for _, opt in ipairs(OPTIONS) do
+		local mine = savedChoices.values[opt.id]
+		if type(mine) == "string" and mine ~= "" then opt.value = mine end
+	end
+	pristineModel = pristine
+	buildList()
+	local notes = table.concat(NOTES, "\n\n")
+	notesText.Text = notes ~= "" and notes or "the model has no notes"
+	print(string.format("[Relegacy] model loaded: %d options read from %d of its scripts%s", #OPTIONS, scripts,
+		unread > 0 and (" (" .. unread .. " scripts couldn't be read: no Source or decompile in this executor)") or ""))
+	if unread > 0 and scripts == 0 then
+		status.Text = "its scripts couldn't be read (no decompile): it runs with its own settings"
+	else
+		status.Text = #OPTIONS .. " options read from the model: press off to turn it on"
+	end
+	if savedChoices.enabled then
+		enabled = true
+		setOnLook()
+		status.Text = "starting (it was on last time)..."
+		startCurrent()
+	end
+end)
