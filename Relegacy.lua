@@ -10,8 +10,14 @@
 --   AllMaterials (false)  the model's Surfaces.Materials: studs on every material, as before 2019
 --   Technology   ("Voxel") which lighting the model mimics, where its settings have that choice: "Voxel" (the shiny
 --                          2013 - 2019 look) or "ShadowMap" (2018 - 2019)
+--   BlackOutlines (false) the model's outline Color set to black (else its own colour)
+--   (Technology can also be "Compatibility" or "Legacy", the model's approximation of the old Legacy lighting)
 --   VideoLighting (true)  the Lighting of the model's video: ambient 70, brightness 3, no colour shift, no
---                          environment light, shadows on, the game's haze, sun rays and depth of field off
+--                          environment light, shadows on, the game's haze, bloom, sun rays and depth of field off
+--   NoFog        (true)   no fog (FogStart / FogEnd inf, grey 192), as in the video
+--   MorningTime  (false)  the video's time, 10:30 at latitude 0, kept there
+--   Bloom        (true)   a Bloom, SunRays (true) sun rays, DepthOfField (false) depth of field: as Roblox makes them
+--   ClassicSky   (false)  the video's sky (Roblox's classic default sky)
 --   Tonemapper   (true)   the Retro tonemapper (a ColorGradingEffect)
 -- The model's own settings (the first five) are put into its scripts before they run, so they count from the
 -- next time it starts: the model has no off switch, so it is started once per game. The last two change at once.
@@ -34,14 +40,22 @@ end
 local SETTINGS = {
 	Outlines = opt("Outlines", true),
 	Discoloring = opt("Discoloring", true),
+	BlackOutlines = opt("BlackOutlines", false),
 	StudsYear = opt("StudsYear", 2013),
 	AllMaterials = opt("AllMaterials", false),
 	Technology = opt("Technology", "Voxel"),
 	VideoLighting = opt("VideoLighting", true),
+	NoFog = opt("NoFog", true),
+	MorningTime = opt("MorningTime", false),
+	Bloom = opt("Bloom", true),
+	SunRays = opt("SunRays", true),
+	DepthOfField = opt("DepthOfField", false),
+	ClassicSky = opt("ClassicSky", false),
 	Tonemapper = opt("Tonemapper", true),
 }
 
 local saved = {}
+local conns = {}
 local addedEffects = {}
 local removedEffects = {}
 
@@ -64,11 +78,55 @@ local function applyLighting()
 		setProp(Lighting, "GlobalShadows", true)
 		setProp(Lighting, "ExposureCompensation", 0)
 		for _, v in ipairs(Lighting:GetChildren()) do
-			if v:IsA("Atmosphere") or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") then
+			if v:IsA("Atmosphere") or v:IsA("SunRaysEffect") or v:IsA("DepthOfFieldEffect") or v:IsA("BloomEffect") then
 				table.insert(removedEffects, { v, v.Parent })
 				v.Parent = nil
 			end
 		end
+	end
+	-- the fog of the video: none (FogEnd and FogStart at inf), grey 192
+	if SETTINGS.NoFog then
+		setProp(Lighting, "FogEnd", math.huge)
+		setProp(Lighting, "FogStart", math.huge)
+		setProp(Lighting, "FogColor", Color3.fromRGB(192, 192, 192))
+	end
+	-- the time of the video: 10:30 in the morning at latitude 0, kept there
+	if SETTINGS.MorningTime then
+		setProp(Lighting, "ClockTime", 10.5)
+		setProp(Lighting, "GeographicLatitude", 0)
+		table.insert(conns, Lighting:GetPropertyChangedSignal("ClockTime"):Connect(function()
+			if Lighting.ClockTime ~= 10.5 then Lighting.ClockTime = 10.5 end
+		end))
+	end
+	-- the effects the video adds to Lighting, as Roblox makes them
+	local function addEffect(className, name, setup)
+		pcall(function()
+			local e = Instance.new(className)
+			e.Name = name
+			if setup then setup(e) end
+			e.Parent = Lighting
+			table.insert(addedEffects, e)
+		end)
+	end
+	if SETTINGS.Bloom then addEffect("BloomEffect", "RelegacyBloom") end
+	if SETTINGS.SunRays then addEffect("SunRaysEffect", "RelegacySunRays") end
+	if SETTINGS.DepthOfField then addEffect("DepthOfFieldEffect", "RelegacyDepthOfField") end
+	-- the video's sky: Roblox's classic default sky; the game's own skies set aside meanwhile
+	if SETTINGS.ClassicSky then
+		for _, v in ipairs(Lighting:GetChildren()) do
+			if v:IsA("Sky") then
+				table.insert(removedEffects, { v, v.Parent })
+				v.Parent = nil
+			end
+		end
+		addEffect("Sky", "RelegacySky", function(sky)
+			local side = "rbxassetid://6444884337"
+			sky.SkyboxBk, sky.SkyboxFt, sky.SkyboxLf, sky.SkyboxRt = side, side, side, side
+			sky.SkyboxDn = "rbxassetid://6444884785"
+			sky.SkyboxUp = "rbxassetid://6412503613"
+			sky.MoonTextureId = "rbxassetid://6444320592"
+			sky.SunTextureId = "rbxassetid://6196665106"
+		end)
 	end
 	if SETTINGS.Tonemapper then
 		pcall(function()
@@ -86,7 +144,8 @@ end
 -- picked here, written the way the original is (a number, a string, an Enum, true / false / nil)
 ----------------------------------------------------------------------------------------------------
 local function literalLike(original, value)
-	if value == nil or value == false and original == "nil" then return "nil" end
+	if type(value) == "table" and value.raw then return value.raw end
+	if value == nil or (value == false and original == "nil") then return "nil" end
 	if type(value) == "boolean" then return tostring(value) end
 	if type(value) == "number" then return tostring(value) end
 	local enumType = string.match(original, "^Enum%.(%w+)%.")
@@ -102,6 +161,8 @@ local function patchSource(src)
 		Year = SETTINGS.StudsYear == false and "nil" or SETTINGS.StudsYear,
 		Materials = SETTINGS.AllMaterials,
 		Technology = SETTINGS.Technology,
+		-- (custom outline colour: only when black outlines are picked, else the model's own)
+		Color = SETTINGS.BlackOutlines and { raw = "Color3.new(0, 0, 0)" } or nil,
 	}
 	local found = {}
 	local out = string.gsub(src, "([^\n]*)", function(line)
@@ -230,6 +291,8 @@ else
 end
 
 Env.__RelegacyCleanup = function()
+	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
+	conns = {}
 	for prop, box in pairs(saved) do
 		pcall(function() Lighting[prop] = box[1] end)
 	end

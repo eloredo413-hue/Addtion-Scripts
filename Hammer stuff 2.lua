@@ -100,6 +100,15 @@ task.spawn(function()
 		isRelegacyAllMatsEnabled   = config.isRelegacyAllMatsEnabled or false,
 		isRelegacyVoxelEnabled     = config.isRelegacyVoxelEnabled ~= false,
 		isRelegacyShadowMapEnabled = config.isRelegacyShadowMapEnabled or false,
+		isRelegacyCompatEnabled    = config.isRelegacyCompatEnabled or false,
+		isRelegacyLegacyTechEnabled = config.isRelegacyLegacyTechEnabled or false,
+		isRelegacyBlackOutlinesEnabled = config.isRelegacyBlackOutlinesEnabled or false,
+		isRelegacyNoFogEnabled     = config.isRelegacyNoFogEnabled ~= false,
+		isRelegacyMorningEnabled   = config.isRelegacyMorningEnabled or false,
+		isRelegacyBloomEnabled     = config.isRelegacyBloomEnabled ~= false,
+		isRelegacySunRaysEnabled   = config.isRelegacySunRaysEnabled ~= false,
+		isRelegacyDofEnabled       = config.isRelegacyDofEnabled or false,
+		isRelegacySkyEnabled       = config.isRelegacySkyEnabled or false,
 		isRelegacyLightingEnabled  = config.isRelegacyLightingEnabled ~= false,
 		isRelegacyTonemapEnabled   = config.isRelegacyTonemapEnabled ~= false,
 		is2014ShadowsEnabled    = config.is2014ShadowsEnabled or false,
@@ -505,10 +514,15 @@ task.spawn(function()
 	do
 		-- a colour at full strength, its own colour kept: its brightest part goes all the way up (dark red -> pure
 		-- red, grey -> white); black stays black (it has no colour to turn up)
+		-- (Addtion-Scripts) a dark colour is turned up only part of the way, and a nearly black one not at all: a
+		-- colour shift of (0, 2, 0), as a day / night cycle passes through, became pure green and flashed in
 		local function maxOut(c)
 			local m = math.max(c.R, c.G, c.B)
-			if m <= 0.002 then return c end
-			return Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
+			if m <= 0.06 then return c end
+			local full = Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
+			local t = math.clamp((m - 0.06) / 0.24, 0, 1)
+			t = t * t * (3 - 2 * t)
+			return c:Lerp(full, t)
 		end
 		local function same(a, b)
 			return math.abs(a.R - b.R) < 0.002 and math.abs(a.G - b.G) < 0.002 and math.abs(a.B - b.B) < 0.002
@@ -525,13 +539,23 @@ task.spawn(function()
 			local ok, now = pcall(function() return obj[prop] end)
 			if not ok or typeof(now) ~= "Color3" then return end
 			if saveTo[prop] == nil then saveTo[prop] = now end
+			-- (what this wrote last: its own write coming back is not the game's colour, or a dark colour turned up
+			-- part of the way would be turned up again and again)
+			local written = nil
 			local want = maxOut(now)
-			if not same(now, want) then pcall(function() obj[prop] = want end) end
+			if not same(now, want) then
+				written = want
+				pcall(function() obj[prop] = want end)
+			end
 			table.insert(lState.conns, obj:GetPropertyChangedSignal(prop):Connect(function()
 				if not lState.active then return end
 				local c = obj[prop]
+				if written and same(c, written) then return end
 				local w = maxOut(c)
-				if not same(c, w) then pcall(function() obj[prop] = w end) end
+				if not same(c, w) then
+					written = w
+					pcall(function() obj[prop] = w end)
+				end
 			end))
 		end
 
@@ -5531,12 +5555,21 @@ task.spawn(function()
 
 	local rows = {}
 
+	-- a row's box: ticks / unticks its option (also a dropdown header's own box, see createDropdown)
+	local hookCheckbox
 	local function createAddonRow(rowSpec, parent)
 		local cont, cb, help = buildRow(parent or scroll, rowSpec.containerName, rowSpec.label, rowSpec.yPos, rowSpec.checkboxName, rowSpec.helpName)
 		if not parent then
 			table.insert(layoutEntries, { frame = cont, extra = function() return 0 end })
 			watchEntry(cont)
 		end
+		hookCheckbox(rowSpec, cb)
+		help.MouseButton1Click:Connect(function()
+			playClick()
+			showInfo(rowSpec.helpText)
+		end)
+	end
+	function hookCheckbox(rowSpec, cb)
 		cb.Text = state[rowSpec.stateKey] and "✓" or ""
 		rows[rowSpec.stateKey] = { spec = rowSpec, checkbox = cb }
 
@@ -5565,16 +5598,25 @@ task.spawn(function()
 			end
 			saveConfig()
 		end)
-
-		help.MouseButton1Click:Connect(function()
-			playClick()
-			showInfo(rowSpec.helpText)
-		end)
 	end
 
 	-- Header row in the same style whose box is an arrow that opens the option rows under it.
+	-- dropSpec.toggle (a row spec): the header's box is that option's own on / off box, and the arrow sits just left
+	-- of it, so the option isn't listed twice (a header and a first row of the same name). An option { heading = "..." }
+	-- is a small gold title over the rows after it, as the sections of a script's settings.
 	local function createDropdown(dropSpec)
-		local cont, arrow, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.arrowName, dropSpec.helpName)
+		local cont, arrow, help
+		if dropSpec.toggle then
+			local cb
+			cont, cb, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.toggle.checkboxName, dropSpec.helpName)
+			hookCheckbox(dropSpec.toggle, cb)
+			arrow = cb:Clone()
+			arrow.Name = dropSpec.arrowName
+			arrow.Position = UDim2.new(0, 96, 0, 7)
+			arrow.Parent = cont
+		else
+			cont, arrow, help = buildRow(scroll, dropSpec.containerName, dropSpec.label, dropSpec.yPos, dropSpec.arrowName, dropSpec.helpName)
+		end
 		arrow.Text = "▼"
 		arrow.TextSize = 12
 		arrow.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -5601,7 +5643,30 @@ task.spawn(function()
 
 		for i, rowSpec in ipairs(dropSpec.options) do
 			rowSpec.yPos = (i - 1) * ROW_HEIGHT
-			createAddonRow(rowSpec, options)
+			if rowSpec.heading then
+				local h = Instance.new("TextLabel")
+				h.Name = "Heading" .. i
+				h.Size = UDim2.new(1, -12, 0, 22)
+				h.Position = UDim2.new(0, 8, 0, rowSpec.yPos + 6)
+				h.BackgroundTransparency = 1
+				h.FontFace = fontBold
+				h.TextSize = 11
+				h.TextColor3 = Color3.fromRGB(255, 220, 120)
+				h.TextXAlignment = Enum.TextXAlignment.Left
+				h.Text = string.upper(rowSpec.heading)
+				h.ZIndex = 97
+				h.Parent = options
+				local hl = Instance.new("Frame")
+				hl.Size = UDim2.new(1, -12, 0, 1)
+				hl.Position = UDim2.new(0, 8, 0, rowSpec.yPos + ROW_HEIGHT - 3)
+				hl.BackgroundColor3 = Color3.fromRGB(255, 220, 120)
+				hl.BackgroundTransparency = 0.6
+				hl.BorderSizePixel = 0
+				hl.ZIndex = 97
+				hl.Parent = options
+			else
+				createAddonRow(rowSpec, options)
+			end
 		end
 
 		local expanded = false
@@ -5788,8 +5853,16 @@ task.spawn(function()
 				Discoloring = state.isRelegacyDiscolorEnabled == true,
 				StudsYear = state.isRelegacy2017StudsEnabled and 2017 or (state.isRelegacy2013StudsEnabled and 2013 or false),
 				AllMaterials = state.isRelegacyAllMatsEnabled == true,
-				Technology = state.isRelegacyShadowMapEnabled and "ShadowMap" or "Voxel",
+				Technology = (state.isRelegacyShadowMapEnabled and "ShadowMap") or (state.isRelegacyCompatEnabled and "Compatibility")
+					or (state.isRelegacyLegacyTechEnabled and "Legacy") or "Voxel",
+				BlackOutlines = state.isRelegacyBlackOutlinesEnabled == true,
 				VideoLighting = state.isRelegacyLightingEnabled == true,
+				NoFog = state.isRelegacyNoFogEnabled == true,
+				MorningTime = state.isRelegacyMorningEnabled == true,
+				Bloom = state.isRelegacyBloomEnabled == true,
+				SunRays = state.isRelegacySunRaysEnabled == true,
+				DepthOfField = state.isRelegacyDofEnabled == true,
+				ClassicSky = state.isRelegacySkyEnabled == true,
 				Tonemapper = state.isRelegacyTonemapEnabled == true,
 			}
 		end
@@ -5824,6 +5897,20 @@ task.spawn(function()
 			task.delay(0.35, function()
 				if token == relegacyToken and state.isRelegacyEnabled then runRelegacy() end
 			end)
+		end
+		-- a group where one is always on (the technology): unticking the one that's on ticks it again
+		function actions.relegacyGroupOff(selfKey, group)
+			return function()
+				local any = false
+				for _, k in ipairs(group) do if state[k] then any = true end end
+				if not any then
+					state[selfKey] = true
+					local row = rows[selfKey]
+					if row then row.checkbox.Text = "✓" end
+					saveConfig()
+				end
+				actions.relegacySettingChanged()
+			end
 		end
 		-- a pair where one is always on (voxel / shadowmap)
 		function actions.relegacyPairOff(partnerKey)
@@ -5957,75 +6044,19 @@ task.spawn(function()
 		helpName      = "RelegacyDropdownHelpButton",
 		label         = "relegacy",
 		yPos          = startY + 8 * ROW_HEIGHT,
-		helpText      = "Press the arrow for Relegacy by LuaW1z (the old-Roblox look from the Creator Store): the first row turns it on, the others are its settings. Its lighting settings change at once; its own (outlines, studs, technology) count from the next time it starts.",
+		helpText      = "Relegacy by LuaW1z, the old-Roblox look from the Creator Store, loaded from Roblox and run on your screen. The box turns it on (it needs an executor that can load models, GetObjects); the arrow opens its settings, in the sections of its own settings and its video's lighting. Lighting settings change at once; Relegacy's own (technology, outlines, studs) count from the next time it starts. Untick to put the lighting back and take its outlines away; colours it changed on parts stay until you rejoin.",
+		toggle = {
+			containerName = "RelegacyContainer",
+			checkboxName  = "RelegacyCheckbox",
+			helpName      = "RelegacyHelpButton",
+			label         = "relegacy",
+			stateKey      = "isRelegacyEnabled",
+			onEnable      = actions.applyRelegacy,
+			onDisable     = actions.restoreRelegacy,
+			helpText      = "Relegacy on or off.",
+		},
 		options = {
-			{
-				containerName = "RelegacyContainer",
-				checkboxName  = "RelegacyCheckbox",
-				helpName      = "RelegacyHelpButton",
-				label         = "relegacy",
-				stateKey      = "isRelegacyEnabled",
-				onEnable      = actions.applyRelegacy,
-				onDisable     = actions.restoreRelegacy,
-				helpText      = "Relegacy by LuaW1z, loaded from the Roblox Creator Store and run on your screen with the settings below. Needs an executor that can load models (GetObjects). Untick to put the lighting back and take its outlines away; colours it changed on parts stay until you rejoin."
-			},
-			{
-				containerName = "RelegacyOutlinesContainer",
-				checkboxName  = "RelegacyOutlinesCheckbox",
-				helpName      = "RelegacyOutlinesHelpButton",
-				label         = "outlines",
-				stateKey      = "isRelegacyOutlinesEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacySettingChanged,
-				helpText      = "The thin outlines on parts, as Lighting.Outlines drew them (2008 - 2013). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
-			},
-			{
-				containerName = "RelegacyDiscolorContainer",
-				checkboxName  = "RelegacyDiscolorCheckbox",
-				helpName      = "RelegacyDiscolorHelpButton",
-				label         = "outline colors",
-				stateKey      = "isRelegacyDiscolorEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacySettingChanged,
-				helpText      = "Parts coloured the way the old outlines coloured them (slightly lighter edges, as Lighting.Outlines did). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
-			},
-			{
-				containerName = "Relegacy2013StudsContainer",
-				checkboxName  = "Relegacy2013StudsCheckbox",
-				helpName      = "Relegacy2013StudsHelpButton",
-				label         = "2013 studs",
-				stateKey      = "isRelegacy2013StudsEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacySettingChanged,
-				exclusiveWith = { "isRelegacy2017StudsEnabled" },
-				helpText      = "Studs as in 2013 - 2016 (the ones with the R icon). Not with 2017 studs; neither ticked: no studs. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
-			},
-			{
-				containerName = "Relegacy2017StudsContainer",
-				checkboxName  = "Relegacy2017StudsCheckbox",
-				helpName      = "Relegacy2017StudsHelpButton",
-				label         = "2017 studs",
-				stateKey      = "isRelegacy2017StudsEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacySettingChanged,
-				exclusiveWith = { "isRelegacy2013StudsEnabled" },
-				helpText      = "Studs as in 2017 (the square cheez-its ones). Not with 2013 studs; neither ticked: no studs. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
-			},
-			{
-				containerName = "RelegacyAllMatsContainer",
-				checkboxName  = "RelegacyAllMatsCheckbox",
-				helpName      = "RelegacyAllMatsHelpButton",
-				label         = "studs on all materials",
-				stateKey      = "isRelegacyAllMatsEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacySettingChanged,
-				helpText      = "Studs on every material, not only plastic, as before 2019. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
-			},
+			{ heading = "technology" },
 			{
 				containerName = "RelegacyVoxelContainer",
 				checkboxName  = "RelegacyVoxelCheckbox",
@@ -6033,10 +6064,10 @@ task.spawn(function()
 				label         = "voxel",
 				stateKey      = "isRelegacyVoxelEnabled",
 				keepOnUnselect = true,
-				exclusiveWith = { "isRelegacyShadowMapEnabled" },
+				exclusiveWith = { "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" },
 				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacyPairOff("isRelegacyShadowMapEnabled"),
-				helpText      = "Mimics the Voxel lighting, the shiny look of 2013 - 2019. One of voxel / shadowmap is always on. Only where this version of Relegacy has that choice (the console says). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				onDisable     = actions.relegacyGroupOff("isRelegacyVoxelEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
+				helpText      = "Mimics Voxel, known for its shiny look (2013 - 2019). One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
 			},
 			{
 				containerName = "RelegacyShadowMapContainer",
@@ -6045,21 +6076,182 @@ task.spawn(function()
 				label         = "shadowmap",
 				stateKey      = "isRelegacyShadowMapEnabled",
 				keepOnUnselect = true,
-				exclusiveWith = { "isRelegacyVoxelEnabled" },
+				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" },
 				onEnable      = actions.relegacySettingChanged,
-				onDisable     = actions.relegacyPairOff("isRelegacyVoxelEnabled"),
-				helpText      = "Mimics ShadowMap, the lighting of 2018 - 2019. One of voxel / shadowmap is always on. Only where this version of Relegacy has that choice (the console says). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+				onDisable     = actions.relegacyGroupOff("isRelegacyShadowMapEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
+				helpText      = "Mimics ShadowMap, introduced in 2018 (2018 - 2019). One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
 			},
+			{
+				containerName = "RelegacyCompatContainer",
+				checkboxName  = "RelegacyCompatCheckbox",
+				helpName      = "RelegacyCompatHelpButton",
+				label         = "compatibility",
+				stateKey      = "isRelegacyCompatEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyLegacyTechEnabled" },
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacyGroupOff("isRelegacyCompatEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
+				helpText      = "Mimics Compatibility (2019 - 2024), Roblox's approximation of Legacy. One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{
+				containerName = "RelegacyLegacyTechContainer",
+				checkboxName  = "RelegacyLegacyTechCheckbox",
+				helpName      = "RelegacyLegacyTechHelpButton",
+				label         = "legacy",
+				stateKey      = "isRelegacyLegacyTechEnabled",
+				keepOnUnselect = true,
+				exclusiveWith = { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled" },
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacyGroupOff("isRelegacyLegacyTechEnabled", { "isRelegacyVoxelEnabled", "isRelegacyShadowMapEnabled", "isRelegacyCompatEnabled", "isRelegacyLegacyTechEnabled" }),
+				helpText      = "Mimics Legacy, the original lighting. As Relegacy's notes say, brightness may need setting yourself with this one. One of the four is always on. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{ heading = "outlines" },
+			{
+				containerName = "RelegacyOutlinesContainer",
+				checkboxName  = "RelegacyOutlinesCheckbox",
+				helpName      = "RelegacyOutlinesHelpButton",
+				label         = "highlights",
+				stateKey      = "isRelegacyOutlinesEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The actual outline on parts (Relegacy's Highlights). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{
+				containerName = "RelegacyDiscolorContainer",
+				checkboxName  = "RelegacyDiscolorCheckbox",
+				helpName      = "RelegacyDiscolorHelpButton",
+				label         = "discoloring",
+				stateKey      = "isRelegacyDiscolorEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "Discolors parts just like Lighting.Outlines did (Relegacy's Discoloring). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{
+				containerName = "RelegacyBlackOutlinesContainer",
+				checkboxName  = "RelegacyBlackOutlinesCheckbox",
+				helpName      = "RelegacyBlackOutlinesHelpButton",
+				label         = "black outlines",
+				stateKey      = "isRelegacyBlackOutlinesEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The outline color set to black (Relegacy's Color); unticked, its own default. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{ heading = "surfaces (studs)" },
+			{
+				containerName = "Relegacy2013StudsContainer",
+				checkboxName  = "Relegacy2013StudsCheckbox",
+				helpName      = "Relegacy2013StudsHelpButton",
+				label         = "2013",
+				stateKey      = "isRelegacy2013StudsEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				exclusiveWith = { "isRelegacy2017StudsEnabled" },
+				helpText      = "Studs as they existed during 2013 - 2016, with an R icon. Not with 2017; neither ticked: no studs added. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{
+				containerName = "Relegacy2017StudsContainer",
+				checkboxName  = "Relegacy2017StudsCheckbox",
+				helpName      = "Relegacy2017StudsHelpButton",
+				label         = "2017",
+				stateKey      = "isRelegacy2017StudsEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				exclusiveWith = { "isRelegacy2013StudsEnabled" },
+				helpText      = "Studs as they existed briefly in 2017, with the square cheez-its icon. Not with 2013; neither ticked: no studs added. Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{
+				containerName = "RelegacyAllMatsContainer",
+				checkboxName  = "RelegacyAllMatsCheckbox",
+				helpName      = "RelegacyAllMatsHelpButton",
+				label         = "materials",
+				stateKey      = "isRelegacyAllMatsEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "Applies surfaces regardless of material, like clients before 2019 (Relegacy's Materials). Relegacy's own setting: it counts from the next time Relegacy starts (it can't be switched off mid-game, so a change while it's on counts from the next game you join)."
+			},
+			{ heading = "lighting (the video)" },
 			{
 				containerName = "RelegacyLightingContainer",
 				checkboxName  = "RelegacyLightingCheckbox",
 				helpName      = "RelegacyLightingHelpButton",
-				label         = "video lighting",
+				label         = "lighting",
 				stateKey      = "isRelegacyLightingEnabled",
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "The lighting of Relegacy's video: ambient 70, brightness 3, no color shift, no environment light, shadows on, and the game's haze, sun rays and depth of field off. Changes at once."
+				helpText      = "The video's Lighting: ambient and outdoor ambient 70, brightness 3, no color shift, no environment light, shadows on, exposure 0, and the game's own haze, bloom, sun rays and depth of field off. Changes at once."
+			},
+			{
+				containerName = "RelegacyNoFogContainer",
+				checkboxName  = "RelegacyNoFogCheckbox",
+				helpName      = "RelegacyNoFogHelpButton",
+				label         = "no fog",
+				stateKey      = "isRelegacyNoFogEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's fog: none (fog start and end at inf, grey 192). Changes at once."
+			},
+			{
+				containerName = "RelegacyMorningContainer",
+				checkboxName  = "RelegacyMorningCheckbox",
+				helpName      = "RelegacyMorningHelpButton",
+				label         = "10:30 time",
+				stateKey      = "isRelegacyMorningEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's time: 10:30 in the morning at latitude 0, kept there. Changes at once."
+			},
+			{
+				containerName = "RelegacyBloomContainer",
+				checkboxName  = "RelegacyBloomCheckbox",
+				helpName      = "RelegacyBloomHelpButton",
+				label         = "bloom",
+				stateKey      = "isRelegacyBloomEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's Bloom, as Roblox makes one. Changes at once."
+			},
+			{
+				containerName = "RelegacySunRaysContainer",
+				checkboxName  = "RelegacySunRaysCheckbox",
+				helpName      = "RelegacySunRaysHelpButton",
+				label         = "sun rays",
+				stateKey      = "isRelegacySunRaysEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's SunRays, as Roblox makes them. Changes at once."
+			},
+			{
+				containerName = "RelegacyDofContainer",
+				checkboxName  = "RelegacyDofCheckbox",
+				helpName      = "RelegacyDofHelpButton",
+				label         = "depth of field",
+				stateKey      = "isRelegacyDofEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's DepthOfField, as Roblox makes one (blurs far away things). Changes at once."
+			},
+			{
+				containerName = "RelegacySkyContainer",
+				checkboxName  = "RelegacySkyCheckbox",
+				helpName      = "RelegacySkyHelpButton",
+				label         = "classic sky",
+				stateKey      = "isRelegacySkyEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "The video's Sky: Roblox's classic default sky (the game's own sky set aside meanwhile). Changes at once."
 			},
 			{
 				containerName = "RelegacyTonemapContainer",
@@ -6070,7 +6262,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
-				helpText      = "The Retro tonemapper (the old flat color look). Changes at once."
+				helpText      = "The video's ColorGrading with the Retro tonemapper. Changes at once."
 			},
 		},
 	})
