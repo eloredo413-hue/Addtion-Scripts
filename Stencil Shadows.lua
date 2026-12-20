@@ -238,6 +238,8 @@ local CONFIG = {
 	BakedLightAngle = 1.5,                -- ...within this many degrees
 	ExportBothSides = true,               -- ExportObj writes each triangle facing both ways
 }
+-- (Addtion-Scripts) a moving shadow not redrawn for this long (seconds) is hidden rather than shown where it was
+local STALE_SHADOW_TIME = 0.25
 
 -- Settings given before it starts, for a copy loaded from a link that can't be edited:
 -- _G.StencilShadowsConfig = {Edition = 2013, DynamicShadows = true} (or in getgenv()).
@@ -9336,8 +9338,21 @@ do
 			if casts then
 				casting += 1
 				local rec = info.casterRec
-				if inBudget and (moved or info.retry or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod) then
+				local due = moved or info.retry or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod
+				if inBudget and due then
 					safeCall(buildDynamicCaster, info, info.members, lod)
+					info.staleSince = nil
+				elseif due and rec then
+					-- (Addtion-Scripts) no time to redraw it this frame: its shadow is where the character
+					-- WAS. Left like that for more than a moment it lies on the ground away from them (a
+					-- wrong shadow), so it is hidden until there is time to draw it where they are
+					info.staleSince = info.staleSince or now
+					if now - info.staleSince > STALE_SHADOW_TIME then
+						dropRecord(rec)
+						info.casterRec = nil
+					end
+				elseif not due then
+					info.staleSince = nil
 				end
 			elseif info.casterRec then
 				dropRecord(info.casterRec)
@@ -9430,10 +9445,20 @@ do
 				local rec = grp.casterRec
 				local changed = grp.sig ~= grp.builtSig or grp.ids ~= grp.builtIds or grp.retry
 				-- (the nearest two moving things every frame, so their shadows keep up with them)
-				if (changed or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod)
-					and (moving <= 2 or clock() < deadline) then
+				local due = changed or not rec or rec.lightVersion ~= Light.version or rec.lod ~= lod
+				if due and (moving <= 2 or clock() < deadline) then
 					safeCall(buildDynamicCaster, grp, grp.members, lod)
 					grp.builtSig, grp.builtIds = grp.sig, grp.ids
+					grp.staleSince = nil
+				elseif due and rec then
+					-- (Addtion-Scripts) the same for a moving part left behind: hidden, not wrong
+					grp.staleSince = grp.staleSince or now
+					if now - grp.staleSince > STALE_SHADOW_TIME then
+						dropRecord(rec)
+						grp.casterRec = nil
+					end
+				elseif not due then
+					grp.staleSince = nil
 				end
 			elseif grp.casterRec then
 				dropRecord(grp.casterRec)
@@ -9644,7 +9669,11 @@ do
 		end
 		local gridReady = LightGrid.prepare(deadline)
 		-- (while the map's own shadows are first being built - once a load - players come second)
-		processDynamic(camPos, now, deadline, firstLoad and stats.mapBuiltFor ~= stats.loadStart)
+		-- (Addtion-Scripts) moving things always get a slice of their own, however long registering the map's
+		-- parts and the light grid took: with nothing left they kept the shadow of where they had been
+		local mapLoading = firstLoad and stats.mapBuiltFor ~= stats.loadStart
+		local dynSlice = (touchOnly and 1.2 or 2) * (mapLoading and 0.6 or 1)
+		processDynamic(camPos, now, max(deadline, clock() + dynSlice / 1000), mapLoading)
 		Render.updateCores(camPos)
 		local staticDone = false
 		if initialScanDone and gridReady then
