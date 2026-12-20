@@ -915,6 +915,15 @@ local function loadPristine()
 	local folder = realInstance.new("Folder")
 	folder.Name = "Relegacy"
 	for _, obj in ipairs(objects) do obj.Parent = folder end
+	-- (which of its scripts are switched on, as it came)
+	Env.__RelegacyWasOn = setmetatable({}, { __mode = "k" })
+	for _, d in ipairs(folder:GetDescendants()) do
+		if d:IsA("LocalScript") or d:IsA("Script") then
+			local on = true
+			pcall(function() on = d.Enabled end)
+			Env.__RelegacyWasOn[d] = on
+		end
+	end
 	Env.__RelegacyPristine = folder
 	return folder
 end
@@ -964,13 +973,20 @@ local function startModel(run, pristine)
 		if holder ~= pristine then table.insert(run.holderItems, d) end
 		local sig = sigOf(d)
 		if sig then run.templateSigs[sig] = true end
-		if d:IsA("LocalScript") or (d:IsA("Script") and d.RunContext == Enum.RunContext.Client) then
+		-- (every script of it that is switched on in the model: LocalScripts and Scripts alike. Relegacy is made to be
+		-- put in a game in Studio, so its main code can be a Script; what it does is looks (Lighting, parts), which
+		-- work the same from here. Ones switched off in the model are copies it hands out itself, so they're left.)
+		if d:IsA("LocalScript") or d:IsA("Script") then
+			local wasOn = Env.__RelegacyWasOn or {}
+			local on = wasOn[run.pristineOf[d] or d]
+			if on == nil then on = true pcall(function() on = d.Enabled end) end
 			pcall(function() d.Enabled = false end)
-			if string.find(string.lower(d.Name), "relegacy", 1, true) then table.insert(mains, 1, d)
-			else table.insert(mains, d) end
+			if on then
+				if string.find(string.lower(d.Name), "relegacy", 1, true) then table.insert(mains, 1, d)
+				else table.insert(mains, d) end
+			end
 		end
 	end
-	if mains[1] and string.find(string.lower(mains[1].Name), "relegacy", 1, true) then mains = { mains[1] } end
 	if #mains == 0 then
 		warn("[Relegacy] the model has no client script to run")
 		stopRun(run, "no script")
@@ -1037,6 +1053,23 @@ local function startModel(run, pristine)
 		end)
 	end
 	run.started = true
+	-- (Lighting.Technology can't be set by a game's own scripts: what Relegacy's Technology setting picks is set here)
+	for _, opt in ipairs(OPTIONS) do
+		if string.find(string.lower(opt.key), "tech", 1, true) then
+			local name = string.match(opt.value, "(%w+)[\"']?$")
+			local tech
+			pcall(function() tech = Enum.Technology[name] end)
+			if tech then
+				setTech(tech)
+				print("[Relegacy] Lighting.Technology set to " .. tostring(name) .. " (now " .. tostring(getTech()) .. ")")
+			end
+			break
+		end
+	end
+	local names = {}
+	for _, m in ipairs(mains) do table.insert(names, m.Name) end
+	run.scriptNames = table.concat(names, ", ")
+	print("[Relegacy] running its scripts: " .. run.scriptNames)
 	print("[Relegacy] started " .. mains[1].Name .. " (" .. count .. " parts noted to put back when it's turned off)"
 		.. (Env.__RelegacySignalHook and "" or " (no signal hook in this executor: its events are found with getconnections when it stops)"))
 	if onRunState then onRunState() end
@@ -1949,7 +1982,7 @@ function onRunState()
 	elseif enabled and run and run.alive and run.started then
 		local n = 0
 		for _, opt in ipairs(OPTIONS) do if opt.value ~= opt.default then n = n + 1 end end
-		status.Text = "Relegacy is on" .. (n > 0 and (" with " .. n .. " of your settings put in") or "")
+		status.Text = "Relegacy is on (" .. tostring(run.scriptNames or "?") .. ")" .. (n > 0 and (", " .. n .. " of your settings put in") or "")
 	elseif enabled then
 		status.Text = "starting..."
 	else
