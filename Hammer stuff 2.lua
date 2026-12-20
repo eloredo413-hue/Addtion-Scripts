@@ -4273,6 +4273,10 @@ task.spawn(function()
 		actions.applyEvenOlderMoon, actions.restoreEvenOlderMoon = remoteOption(
 			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Even%20Older%20Moon.lua",
 			"ClassicDayMoonCleanup", "isEvenOlderMoonEnabled", "Even Older Moon")
+		-- Relegacy (LuaW1z's model from the Creator Store, loaded and run by Relegacy.lua)
+		actions.applyRelegacy, actions.restoreRelegacy = remoteOption(
+			"https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Relegacy.lua",
+			"__RelegacyCleanup", "isRelegacyEnabled", "Relegacy")
 	end
 
 	------------------------------------------------------------
@@ -6069,6 +6073,18 @@ task.spawn(function()
 				helpText      = "The Retro tonemapper (the old flat color look). Changes at once."
 			},
 		},
+	})
+
+	createAddonRow({
+		containerName = "RelegacyContainer",
+		checkboxName  = "RelegacyCheckbox",
+		helpName      = "RelegacyHelpButton",
+		label         = "relegacy",
+		yPos          = startY + 8 * ROW_HEIGHT,
+		stateKey      = "isRelegacyEnabled",
+		onEnable      = actions.applyRelegacy,
+		onDisable     = actions.restoreRelegacy,
+		helpText      = "Relegacy by LuaW1z, the old-Roblox look from the Creator Store: loaded from Roblox and run on your screen, with the lighting set the way its video does (ambient 70, brightness 3, no environment light, shadows on, the Retro tonemapper, no haze). Needs an executor that can load models (GetObjects). Untick to put the lighting back; its outlines and studs stay until you rejoin."
 	})
 
 	createAddonRow({
