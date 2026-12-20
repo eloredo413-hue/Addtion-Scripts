@@ -1,5 +1,6 @@
 --========================================================
 -- COMBINED BLOXY PARADOX LOADER
+-- + R15 "Old R15" / "2008 FE" animations work (R15 Old Animations.lua plays them with its own Animate)
 -- + Starts Bloxy Paradox Classic Edition by itself (from its gist) when it isn't running: no need to run Bloxy first
 -- + Execution Default = 100% Normal (No Auto-Load)
 -- + Follows Bloxy's topbar: at its "Confirm", or the saved one when Bloxy loads it by itself
@@ -173,6 +174,77 @@ do
         end
         getgenv().BloxyTopbarPick = pick
         restoredTopbarPick = pick
+    end
+end
+
+--========================================================
+-- R15 OLD ANIMATIONS (R15 Old Animations.lua): Bloxy's "Old R15" and "2008 FE" R15 animations didn't work (one came
+-- from rawscripts.net and only changed IDs a game may ignore, the other put in catalog IDs, which don't play). What Bloxy
+-- runs for them is swapped for this repo's script, which plays them with its own Animate. Its other animation picks
+-- turn ours off. (Put in before Bloxy starts, so a saved pick with "skip setup" is caught too.)
+--========================================================
+do
+    local URL_R15_OLD = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/R15%20Old%20Animations.lua"
+    local genv = getgenv()
+    local START = [==[
+local env = (getgenv and getgenv()) or _G
+if type(env.R15OldAnimations) ~= "table" then
+    local ok, src = pcall(function() return game:HttpGet("]==] .. URL_R15_OLD .. [==[") end)
+    if ok and type(src) == "string" and #src > 500 then
+        local fn = loadstring(src, "R15OldAnimations")
+        if fn then fn() end
+    end
+end
+if type(env.R15OldAnimations) == "table" then env.R15OldAnimations.Start("%s")
+else warn("[Loader] R15 Old Animations.lua didn't load") end
+]==]
+    local function startCode(mode)
+        return (string.gsub(START, "%%s", mode))
+    end
+    local function stopOurs()
+        local api = genv.R15OldAnimations
+        if type(api) == "table" and type(api.Stop) == "function" then pcall(api.Stop) end
+    end
+    if not genv.BP_R15OldAnimsHook then
+        genv.BP_R15OldAnimsHook = true
+        local orig = genv.loadstring or loadstring
+        local function patched(code, name)
+            if type(code) == "string" and #code < 20000 then
+                if string.find(code, "^%s*%-%-%s*OLD R15 ANIMATIONS") then
+                    print("[Loader] Old R15 animations picked: R15 Old Animations.lua plays them")
+                    return orig(startCode("old"), name)
+                elseif string.find(code, "^%s*%-%-%s*2008 ANIMS FOR R15") then
+                    print("[Loader] 2008 FE (R15) animations picked: R15 Old Animations.lua plays them")
+                    return orig(startCode("2008"), name)
+                elseif string.find(code, "^%s*%-%-%s*2014 anims for r15") then
+                    stopOurs()
+                end
+            end
+            return orig(code, name)
+        end
+        local hooked = false
+        if hookfunction then
+            hooked = pcall(function()
+                local hook = function(...) return patched(...) end
+                orig = hookfunction(loadstring, newcclosure and newcclosure(hook) or hook)
+            end)
+        end
+        if not hooked then
+            pcall(function() genv.loadstring = patched end)
+            pcall(function() getfenv(0).loadstring = patched end)
+        end
+    end
+    -- (Bloxy already started, with "skip setup": its saved pick already ran the old script, so ours starts now)
+    local player = Players.LocalPlayer
+    local pg = player and player:FindFirstChildOfClass("PlayerGui")
+    local config = readJsonFile("BloxyParadoxConfig.json")
+    local pick = config and type(config.Choices) == "table" and config.Choices.Anims
+    if pg and pg:FindFirstChild("BloxyParadoxProject") and config and config.isSkipped == true
+        and (pick == "R15_Old" or pick == "R15_2008") and not (genv.R15OldAnimations and genv.R15OldAnimations.IsRunning()) then
+        task.spawn(function()
+            local fn = loadstring(startCode(pick == "R15_2008" and "2008" or "old"))
+            if fn then fn() end
+        end)
     end
 end
 

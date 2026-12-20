@@ -1140,14 +1140,20 @@ if not parented then
 end
 Env.__RelegacyGui = gui
 
+-- (sized to the screen: a phone held sideways is only ~350 tall; bigger buttons where it's touch)
 local camera = workspace.CurrentCamera
-local small = camera and camera.ViewportSize.X < 700
-local W, H = 320, small and 300 or 420
+local view = camera and camera.ViewportSize or Vector2.new(800, 600)
+if view.X < 100 or view.Y < 100 then view = Vector2.new(800, 600) end
+local touch = UserInputService.TouchEnabled
+local W = math.floor(math.min(330, view.X - 24))
+local H = math.floor(math.min(430, view.Y - (touch and 70 or 40)))
+local ROW = touch and 36 or 30
+local BOX = touch and 28 or 22
 
 local panel = realInstance.new("Frame")
 panel.Name = "Panel"
 panel.Size = UDim2.new(0, W, 0, H)
-panel.Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2)
+panel.Position = UDim2.new(0.5, -W / 2, 0.5, -H / 2 + (touch and 18 or 0))
 panel.BackgroundColor3 = Color3.new(0, 0, 0)
 panel.BackgroundTransparency = 0.35
 panel.Active = true
@@ -1166,27 +1172,31 @@ line.Position = UDim2.new(0, 10, 0, 30)
 line.Size = UDim2.new(1, -20, 0, 1)
 line.Parent = panel
 
-local hideBtn = button(panel, "-", 24, 22)
-hideBtn.Position = UDim2.new(1, -32, 0, 6)
+local hideBtn = button(panel, "-", touch and 34 or 24, touch and 28 or 22)
+hideBtn.Position = UDim2.new(1, touch and -40 or -32, 0, 4)
 
 local status = label(panel, "loading the model from the Creator Store...", 12, Color3.fromRGB(200, 200, 200), FONT_PLAIN)
 status.Position = UDim2.new(0, 10, 0, 34)
 status.Size = UDim2.new(1, -20, 0, 16)
 status.TextTruncate = Enum.TextTruncate.AtEnd
 
-local onBtn, onStroke = button(panel, "off", 64, 26)
+local BTN_H = touch and 32 or 26
+local onBtn, onStroke = button(panel, "off", 64, BTN_H)
 onBtn.Position = UDim2.new(0, 10, 0, 54)
-local defaultsBtn = button(panel, "defaults", 80, 26)
+local defaultsBtn = button(panel, "defaults", 80, BTN_H)
 defaultsBtn.Position = UDim2.new(0, 82, 0, 54)
-local notesBtn = button(panel, "notes", 64, 26)
+local notesBtn = button(panel, "notes", 64, BTN_H)
 notesBtn.Position = UDim2.new(0, 170, 0, 54)
 
+local TOP = 54 + BTN_H + 8
 local scroll = realInstance.new("ScrollingFrame")
-scroll.Position = UDim2.new(0, 6, 0, 88)
-scroll.Size = UDim2.new(1, -12, 1, -94)
+scroll.Position = UDim2.new(0, 6, 0, TOP)
+scroll.Size = UDim2.new(1, -12, 1, -TOP - 6)
+scroll.ScrollingDirection = Enum.ScrollingDirection.Y
+scroll.ElasticBehavior = Enum.ElasticBehavior.Always
 scroll.BackgroundTransparency = 1
 scroll.BorderSizePixel = 0
-scroll.ScrollBarThickness = 4
+scroll.ScrollBarThickness = touch and 6 or 4
 scroll.CanvasSize = UDim2.new(0, 0, 0, 0)
 scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
 scroll.Parent = panel
@@ -1213,11 +1223,11 @@ notesText.TextWrapped = true
 notesText.TextYAlignment = Enum.TextYAlignment.Top
 
 -- the small button that brings the window back
-local reopen = button(gui, "relegacy", 80, 26)
-reopen.Position = UDim2.new(0, 8, 0.5, 60)
+local reopen = button(gui, "relegacy", 90, touch and 34 or 26)
+reopen.Position = UDim2.new(0, 8, 0.5, 40)
 reopen.Visible = false
-hideBtn.MouseButton1Click:Connect(function() panel.Visible = false reopen.Visible = true end)
-reopen.MouseButton1Click:Connect(function() panel.Visible = true reopen.Visible = false end)
+hideBtn.Activated:Connect(function() panel.Visible = false reopen.Visible = true end)
+reopen.Activated:Connect(function() panel.Visible = true reopen.Visible = false end)
 
 -- dragged by its title (mouse or touch)
 do
@@ -1225,7 +1235,7 @@ do
 	panel.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			local y = input.Position.Y - panel.AbsolutePosition.Y
-			if y <= 32 then
+			if y <= 34 then
 				dragging = input
 				startPos = panel.Position
 				startInput = input.Position
@@ -1234,9 +1244,21 @@ do
 	end)
 	UserInputService.InputChanged:Connect(function(input)
 		if not dragging then return end
-		if input == dragging or input.UserInputType == Enum.UserInputType.MouseMovement then
+		local moving = (dragging.UserInputType == Enum.UserInputType.Touch
+			and input == dragging)
+			or (dragging.UserInputType ~= Enum.UserInputType.Touch and input.UserInputType == Enum.UserInputType.MouseMovement)
+		if moving then
 			local d = input.Position - startInput
-			panel.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			local x = startPos.X.Offset + d.X
+			local y = startPos.Y.Offset + d.Y
+			-- (kept on the screen, so it can't be dragged away out of reach)
+			local vp = gui.AbsoluteSize
+			if vp.X > 0 and vp.Y > 0 then
+				local cx, cy = vp.X * startPos.X.Scale, vp.Y * startPos.Y.Scale
+				x = math.clamp(x, -cx, vp.X - cx - W)
+				y = math.clamp(y, -cy, vp.Y - cy - 40)
+			end
+			panel.Position = UDim2.new(startPos.X.Scale, x, startPos.Y.Scale, y)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(input)
@@ -1293,33 +1315,33 @@ end
 local function optionRow(opt)
 	local row = realInstance.new("Frame")
 	row.BackgroundTransparency = 1
-	row.Size = UDim2.new(1, -6, 0, 30)
+	row.Size = UDim2.new(1, -6, 0, ROW)
 	row.AutomaticSize = Enum.AutomaticSize.Y
 	row.LayoutOrder = nextOrder()
 	row.Parent = scroll
 	local name = label(row, opt.key, 14, Color3.new(1, 1, 1))
 	name.Position = UDim2.new(0, 6, 0, 0)
-	name.Size = UDim2.new(0.5, -6, 0, 28)
+	name.Size = UDim2.new(0.5, -6, 0, ROW - 2)
 	name.TextTruncate = Enum.TextTruncate.AtEnd
 	local control
 	local function refresh() end
 	if opt.kind == "bool" then
-		control = button(row, "", 22, 22)
-		control.Position = UDim2.new(1, -30, 0, 3)
+		control = button(row, "", BOX, BOX)
+		control.Position = UDim2.new(1, -BOX - 8, 0, (ROW - BOX) / 2)
 		function refresh() control.Text = opt.value == "true" and "✓" or "" end
-		control.MouseButton1Click:Connect(function()
+		control.Activated:Connect(function()
 			opt.value = opt.value == "true" and "false" or "true"
 			refresh()
 			optionChanged(opt)
 		end)
 	elseif opt.kind == "enum" then
 		local items = enumItems(opt.default)
-		control = button(row, "", 140, 22)
-		control.Position = UDim2.new(1, -146, 0, 3)
+		control = button(row, "", math.min(140, W * 0.45), BOX)
+		control.Position = UDim2.new(1, -math.min(140, W * 0.45) - 6, 0, (ROW - BOX) / 2)
 		control.TextSize = 12
 		control.TextTruncate = Enum.TextTruncate.AtEnd
 		function refresh() control.Text = string.match(opt.value, "([%w]+)$") or opt.value end
-		control.MouseButton1Click:Connect(function()
+		control.Activated:Connect(function()
 			if #items == 0 then return end
 			local at = 0
 			for i, v in ipairs(items) do if v == opt.value then at = i end end
@@ -1329,8 +1351,8 @@ local function optionRow(opt)
 		end)
 	else
 		control = realInstance.new("TextBox")
-		control.Size = UDim2.new(0, 140, 0, 22)
-		control.Position = UDim2.new(1, -146, 0, 3)
+		control.Size = UDim2.new(0, math.min(140, W * 0.45), 0, BOX)
+		control.Position = UDim2.new(1, -math.min(140, W * 0.45) - 6, 0, (ROW - BOX) / 2)
 		control.BackgroundColor3 = BUTTON
 		control.TextColor3 = Color3.new(1, 1, 1)
 		control.Font = FONT_PLAIN
@@ -1360,7 +1382,7 @@ local function optionRow(opt)
 	controls[opt] = refresh
 	if opt.help and opt.help ~= "" then
 		local help = label(row, opt.help, 11, Color3.fromRGB(180, 180, 180), FONT_PLAIN)
-		help.Position = UDim2.new(0, 6, 0, 28)
+		help.Position = UDim2.new(0, 6, 0, ROW - 2)
 		help.Size = UDim2.new(1, -12, 0, 0)
 		help.AutomaticSize = Enum.AutomaticSize.Y
 		help.TextWrapped = true
@@ -1400,7 +1422,7 @@ function onRunState()
 	end
 end
 
-onBtn.MouseButton1Click:Connect(function()
+onBtn.Activated:Connect(function()
 	if not pristineModel then return end
 	enabled = not enabled
 	savedChoices.enabled = enabled
@@ -1418,7 +1440,7 @@ onBtn.MouseButton1Click:Connect(function()
 		end)
 	end
 end)
-defaultsBtn.MouseButton1Click:Connect(function()
+defaultsBtn.Activated:Connect(function()
 	local changed = false
 	for _, opt in ipairs(OPTIONS) do
 		if opt.value ~= opt.default then
@@ -1430,7 +1452,7 @@ defaultsBtn.MouseButton1Click:Connect(function()
 	savedChoices.values = {}
 	if changed then optionChanged({ key = "every option", value = "the model's own" }) else saveChoices() end
 end)
-notesBtn.MouseButton1Click:Connect(function()
+notesBtn.Activated:Connect(function()
 	notesFrame.Visible = not notesFrame.Visible
 	scroll.Visible = not notesFrame.Visible
 	notesBtn.BackgroundColor3 = notesFrame.Visible and ON_BG or BUTTON
