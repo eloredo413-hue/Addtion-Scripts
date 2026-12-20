@@ -109,6 +109,7 @@ task.spawn(function()
 		isRelegacySunRaysEnabled   = config.isRelegacySunRaysEnabled ~= false,
 		isRelegacyDofEnabled       = config.isRelegacyDofEnabled or false,
 		isRelegacySkyEnabled       = config.isRelegacySkyEnabled or false,
+		isRelegacyNoTintEnabled    = config.isRelegacyNoTintEnabled ~= false,
 		isRelegacyLightingEnabled  = config.isRelegacyLightingEnabled ~= false,
 		isRelegacyTonemapEnabled   = config.isRelegacyTonemapEnabled ~= false,
 		is2014ShadowsEnabled    = config.is2014ShadowsEnabled or false,
@@ -5864,6 +5865,7 @@ task.spawn(function()
 				DepthOfField = state.isRelegacyDofEnabled == true,
 				ClassicSky = state.isRelegacySkyEnabled == true,
 				Tonemapper = state.isRelegacyTonemapEnabled == true,
+				NoTint = state.isRelegacyNoTintEnabled == true,
 			}
 		end
 		local function runRelegacy()
@@ -6263,6 +6265,17 @@ task.spawn(function()
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
 				helpText      = "The video's ColorGrading with the Retro tonemapper. Changes at once."
+			},
+			{
+				containerName = "RelegacyNoTintContainer",
+				checkboxName  = "RelegacyNoTintCheckbox",
+				helpName      = "RelegacyNoTintHelpButton",
+				label         = "no color tint",
+				stateKey      = "isRelegacyNoTintEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "No color tint from Relegacy (it could turn everything green): a color correction it adds is made white, and a colored lighting color it sets is made the grey of the same brightness. The console says what it caught. Changes at once."
 			},
 		},
 	})
