@@ -7,9 +7,8 @@
 --     and the rest are all there to change things;
 --   * keeps Bloxy from loading its saved topbar again while it starts ("skip setup" ticked): that GUI is already here,
 --     and loading it again would rejoin again, and again;
---   * remembers Bloxy's script whenever Bloxy is run through loadstring here (BloxyParadoxScript.lua). The first time,
---     when no copy is remembered yet, run Bloxy once by hand after the rejoin: the loader follows by itself, and from
---     then on both come back on their own.
+--   * remembers Bloxy's script whenever Bloxy is run through loadstring here (BloxyParadoxScript.lua). When no copy is
+--     remembered yet, Bloxy Paradox Classic Edition is fetched from its gist.
 -- Runs once per server.
 local Env = (getgenv and getgenv()) or _G
 if Env.BPRejoinReturnStarted then return end
@@ -22,6 +21,7 @@ local BLOXY_FILE = "BloxyParadoxScript.lua"
 local CONFIG_FILE = "BloxyParadoxConfig.json"
 local BLOXY_GUI = "BloxyParadoxProject"
 local LOADER_URL = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Script"
+local BLOXY_GIST = "https://gist.githubusercontent.com/eloredo413-hue/aa011779eb0e6abbf661af65ebc1f350/raw/cb3ba57a6ab81abe32e23ca86241dbc8106b9e79/Bloxy%2520Paradox%2520Classic%2520Edition"
 local SIG_2023 = "111872120766790" -- Bloxy's 2023 topbar (the one More guis' 2017 - 2024 GUIs ride on)
 local QUIET_AFTER = 10 -- seconds after Bloxy's GUI is up that its own topbar load is still held back
 
@@ -138,7 +138,16 @@ task.spawn(function()
 			warn("[Rejoin Return] the remembered copy of Bloxy doesn't load (" .. tostring(err) .. "): run Bloxy again by hand")
 		end
 	else
-		-- (no message on screen, the user asked: only the console says it)
-		say("no copy of Bloxy remembered yet: run Bloxy now, and the loader follows by itself")
+		-- (no copy remembered yet: Bloxy Paradox Classic Edition from its gist)
+		say("after the " .. guiHere .. " GUI's rejoin: starting Bloxy (from its gist), then the loader")
+		local ok, err = pcall(function()
+			local code = game:HttpGet(BLOXY_GIST)
+			if writefile and type(code) == "string" and #code > 20000 then pcall(writefile, BLOXY_FILE, code) end
+			bloxyComing()
+			local fn, loadErr = realLoad(code, "Bloxy")
+			if not fn then error(loadErr) end
+			fn()
+		end)
+		if not ok then warn("[Rejoin Return] Bloxy didn't start: " .. tostring(err)) end
 	end
 end)
