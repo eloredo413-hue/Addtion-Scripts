@@ -5721,21 +5721,21 @@ task.spawn(function()
 			return {
 				Edition            = state.isStencil2013Enabled and 2013 or 2008,
 				DynamicShadows     = state.isStencilDynamicEnabled == true,
-				RenderStyle        = state.isStencilHighlightEnabled and "Highlight" or "Direct",
+				RenderStyle        = "Direct", -- (the highlight style was jagged on phones: taken out of the settings)
 				ShadowShape        = state.isStencilPixelatedEnabled and "Pixelated" or "Smooth",
-				TransparentShadows = state.isStencilSeeThroughEnabled == true,
+				TransparentShadows = false, -- (see-through parts cast none, as in the old engine)
 				CharacterShadows   = state.isStencilPlayersEnabled == true,
 				SquareBodyShadows  = state.isStencilSquareEnabled == true,
 				ShadowsOnAvatars   = state.isStencilAvatarShadeEnabled == true,
 				TerrainShadows     = state.isStencilTerrainEnabled == true,
 				ShadeBackFaces     = state.isStencilDarkSidesEnabled == true,
-				RoundShading       = state.isStencilSmoothRoundEnabled and "Smooth" or "Blocky",
-				GlowingPartsStayLit = state.isStencilNeonLitEnabled == true,
-				FollowGameShadows  = state.isStencilFollowGameEnabled == true,
+				RoundShading       = "Blocky", -- (facet by facet, as in the old engine)
+				GlowingPartsStayLit = true,
+				FollowGameShadows  = true,
 				LoadingMessage     = state.isStencilLoadingEnabled == true,
 				LoadingCounter     = state.isStencilLoadingEnabled == true,
 				Performance        = state.isStencilFastEnabled and "Fast" or "Auto",
-				ShowDiagnostics    = state.isStencilDiagnosticsEnabled == true,
+				ShowDiagnostics    = false,
 			}
 		end
 
@@ -6094,30 +6094,6 @@ task.spawn(function()
 				helpText      = "Works with either look: Roblox draws the map's shadows itself, like the later versions, and players keep their stencil shadow (Roblox's own shadow of them is off on your screen, so there are never two)."
 			},
 			{
-				containerName = "StencilDirectContainer",
-				checkboxName  = "StencilDirectCheckbox",
-				helpName      = "StencilDirectHelpButton",
-				label         = "direct style",
-				stateKey      = "isStencilDirectEnabled",
-				keepOnUnselect = true,
-				exclusiveWith = { "isStencilHighlightEnabled" },
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilPairOff("isStencilDirectEnabled", "isStencilHighlightEnabled"),
-				helpText      = "See-through shadow pieces with smooth edges. Where shadows overlap they're cut apart, so they never get darker, as stencil shadows looked. One of direct / highlight style is always on."
-			},
-			{
-				containerName = "StencilHighlightContainer",
-				checkboxName  = "StencilHighlightCheckbox",
-				helpName      = "StencilHighlightHelpButton",
-				label         = "highlight style",
-				stateKey      = "isStencilHighlightEnabled",
-				keepOnUnselect = true,
-				exclusiveWith = { "isStencilDirectEnabled" },
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilPairOff("isStencilHighlightEnabled", "isStencilDirectEnabled"),
-				helpText      = "All shadows merged by one Highlight. Less work to build, but Roblox draws Highlights with jagged edges on phones. One of direct / highlight style is always on."
-			},
-			{
 				containerName = "StencilPixelatedContainer",
 				checkboxName  = "StencilPixelatedCheckbox",
 				helpName      = "StencilPixelatedHelpButton",
@@ -6127,17 +6103,6 @@ task.spawn(function()
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
 				helpText      = "Shadows made of square pixels, like a low-resolution shadow map, instead of smooth ones."
-			},
-			{
-				containerName = "StencilSeeThroughContainer",
-				checkboxName  = "StencilSeeThroughCheckbox",
-				helpName      = "StencilSeeThroughHelpButton",
-				label         = "see-through cast",
-				stateKey      = "isStencilSeeThroughEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilSettingChanged,
-				helpText      = "See-through parts cast lighter shadows tinted with their own color (off: they cast none, as in the old engine)."
 			},
 			{
 				containerName = "StencilPlayersContainer",
@@ -6195,39 +6160,6 @@ task.spawn(function()
 				helpText      = "The sides of parts that face away from the light are dark, as if inside the old shadow volumes."
 			},
 			{
-				containerName = "StencilSmoothRoundContainer",
-				checkboxName  = "StencilSmoothRoundCheckbox",
-				helpName      = "StencilSmoothRoundHelpButton",
-				label         = "smooth round",
-				stateKey      = "isStencilSmoothRoundEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilSettingChanged,
-				helpText      = "Balls and cylinders darken along their real curve. Unticked: in steps, facet by facet, like the old engine's low-poly balls."
-			},
-			{
-				containerName = "StencilNeonLitContainer",
-				checkboxName  = "StencilNeonLitCheckbox",
-				helpName      = "StencilNeonLitHelpButton",
-				label         = "neon stays lit",
-				stateKey      = "isStencilNeonLitEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilSettingChanged,
-				helpText      = "Neon parts give off light, so shadows don't darken them."
-			},
-			{
-				containerName = "StencilFollowGameContainer",
-				checkboxName  = "StencilFollowGameCheckbox",
-				helpName      = "StencilFollowGameHelpButton",
-				label         = "follow game",
-				stateKey      = "isStencilFollowGameEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilSettingChanged,
-				helpText      = "A game that has its own shadows switched off gets no stencil shadows from the sun either. Untick to have them in every game."
-			},
-			{
 				containerName = "StencilLoadingContainer",
 				checkboxName  = "StencilLoadingCheckbox",
 				helpName      = "StencilLoadingHelpButton",
@@ -6248,17 +6180,6 @@ task.spawn(function()
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
 				helpText      = "Fewer, bigger shadow pieces (a ball's dark side in one piece, fewer sides on round shadows, no shadows on balls) for a faster game. Unticked: fast only on phones drawing with parts."
-			},
-			{
-				containerName = "StencilDiagnosticsContainer",
-				checkboxName  = "StencilDiagnosticsCheckbox",
-				helpName      = "StencilDiagnosticsHelpButton",
-				label         = "diagnostics",
-				stateKey      = "isStencilDiagnosticsEnabled",
-				keepOnUnselect = true,
-				onEnable      = actions.stencilSettingChanged,
-				onDisable     = actions.stencilSettingChanged,
-				helpText      = "A small box in the corner says what the stencil shadows see (your avatar, its floor shadow, errors): screenshot it if something looks wrong."
 			},
 		}
 	})
