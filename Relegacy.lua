@@ -632,7 +632,7 @@ local function parseScript(script, src, where)
 		if comment and trim(comment) ~= "" then table.insert(help, trim(comment)) end
 		local opt = {
 			id = id, key = key, section = pathText ~= "" and pathText or where, default = raw, value = raw,
-			kind = kindOf(raw), help = table.concat(help, " "), source = "script",
+			kind = kindOf(raw), help = table.concat(help, " "), source = "script", src = src,
 		}
 		table.insert(OPTIONS, opt)
 		return opt
@@ -1349,14 +1349,84 @@ end
 local function valueText(opt, v)
 	v = v or opt.value
 	local k = KNOWN[string.lower(opt.key)]
-	local choices = (k and k.choices) or opt.choices
+	local choices = opt.choices or (k and k.choices)
 	if choices then
 		for _, c in ipairs(choices) do if c[1] == v then return c[2] end end
 	end
 	if v == NO_VALUE then return "Relegacy's own" end
 	if v == "true" then return "on" end
 	if v == "false" then return "off" end
-	return string.match(v, "^Enum%.%w+%.(%w+)$") or v
+	return string.match(v, "^Enum%.%w+%.(%w+)$") or string.match(v, '^"(.*)"$') or string.match(v, "^'(.*)'$") or v
+end
+
+-- a value written in the same form as the setting's own (a setting written "Voxel" gets "Voxel", not an Enum)
+local function bareName(raw)
+	return string.match(raw, "^Enum%.%w+%.(%w+)$") or string.match(raw, '^"(.*)"$') or string.match(raw, "^'(.*)'$") or raw
+end
+local function formLike(default, raw)
+	if raw == NO_VALUE or raw == "true" or raw == "false" then return raw end
+	local name = bareName(raw)
+	local enumType = string.match(default, "^Enum%.(%w+)%.")
+	if enumType then return "Enum." .. enumType .. "." .. name end
+	if string.match(default, "^[\"']") then return string.format("%q", name) end
+	if default == NO_VALUE then return raw end
+	return name
+end
+-- the values Relegacy's own code checks this setting against (Key == "X", "X" == ...Key, Key == Enum.T.X, Key == 2017)
+local function discovered(opt)
+	local found, seen = {}, {}
+	local src = opt.src
+	if not src then return found end
+	local key = string.gsub(opt.key, "%W", "%%%0")
+	local function add(v)
+		v = trim(v)
+		if v ~= "" and not seen[v] and v ~= opt.default and isLiteral(v) then
+			seen[v] = true
+			table.insert(found, v)
+		end
+	end
+	for _, op in ipairs({ "==", "~=" }) do
+		for v in string.gmatch(src, key .. "%s*" .. op .. "%s*([\"'][^\"'\n]+[\"'])") do add(v) end
+		for v in string.gmatch(src, key .. "%s*" .. op .. "%s*(Enum%.%w+%.%w+)") do add(v) end
+		for v in string.gmatch(src, key .. "%s*" .. op .. "%s*(%-?%d+%.?%d*)") do add(v) end
+		for v in string.gmatch(src, "([\"'][^\"'\n]+[\"'])%s*" .. op .. "%s*[%w_%.]*" .. key .. "%f[^%w_]") do add(v) end
+	end
+	-- (and words in quotes in its comment)
+	for v in string.gmatch(opt.help or "", "([\"'][^\"']+[\"'])") do add(v) end
+	return found
+end
+local TECH_NAMES = { "Voxel", "ShadowMap", "Compatibility", "Legacy", "Future" }
+local function choicesFor(opt)
+	local k = KNOWN[string.lower(opt.key)]
+	local list, seen = {}, {}
+	local function add(raw, text)
+		raw = formLike(opt.default, raw)
+		if seen[raw] then return end
+		seen[raw] = true
+		table.insert(list, { raw, text or valueText({ key = opt.key, choices = {} }, raw) })
+	end
+	if k and k.choices then
+		for _, c in ipairs(k.choices) do add(c[1], c[2]) end
+	elseif opt.kind == "enum" then
+		for _, c in ipairs(enumItems(opt.default)) do add(c[1], c[2]) end
+	elseif string.find(string.lower(opt.key), "colou?r") or string.match(opt.default, "^Color3") then
+		for _, c in ipairs(COLOR_CHOICES) do add(c[1], c[2]) end
+	elseif string.find(string.lower(opt.key), "tech") then
+		for _, name in ipairs(TECH_NAMES) do add(string.format("%q", name), name) end
+	end
+	-- (its own value is always one of them)
+	if not seen[opt.default] then
+		local own = valueText({ key = opt.key, choices = {} }, opt.default)
+		table.insert(list, 1, { opt.default, own == "Relegacy's own" and own or (own .. " (Relegacy's own)") })
+		seen[opt.default] = true
+	end
+	for _, v in ipairs(discovered(opt)) do add(v) end
+	-- (a setting that is nil can also be switched on or off)
+	if opt.default == NO_VALUE and #list < 3 then
+		add("true", "on")
+		add("false", "off")
+	end
+	return list
 end
 
 local function optionChanged(opt)
@@ -1496,15 +1566,18 @@ local function optionRow(opt)
 		refreshControl()
 		optionChanged(opt)
 	end
-	local choices = (k and k.choices)
-	if not choices and opt.kind == "enum" then choices = enumItems(opt.default) end
-	local isColor = not choices and (string.find(string.lower(opt.key), "colou?r") ~= nil or string.match(opt.value, "^Color3") ~= nil)
-	if isColor then choices = COLOR_CHOICES end
 	local numberSpec = k and k.number
-	if not numberSpec and string.match(opt.default, "^%-?[%d%.]+$") and not choices then
+	if not numberSpec and not (k and k.choices) and string.match(opt.default, "^%-?[%d%.]+$") and #discovered(opt) == 0 then
 		local isInt = not string.find(opt.default, ".", 1, true)
 		numberSpec = { step = isInt and 1 or 0.1 }
 	end
+	local choices = nil
+	if opt.kind ~= "bool" and not numberSpec then
+		choices = choicesFor(opt)
+		opt.choices = choices
+	end
+	local isColor = string.find(string.lower(opt.key), "colou?r") ~= nil or string.match(opt.default, "^Color3") ~= nil
+	local belowY = ROW - 4 -- (where the next thing under the name goes)
 
 	if opt.kind == "bool" then
 		-- an on / off switch
@@ -1518,6 +1591,38 @@ local function optionRow(opt)
 			st.Color = on and ON_STROKE or STROKE
 		end
 		control.Activated:Connect(function() set(opt.value == "true" and "false" or "true") end)
+	elseif choices and #choices > 0 and #choices <= 8 then
+		-- tick boxes, one per choice, right under the setting
+		local ticks = {}
+		for i, c in ipairs(choices) do
+			local y = ROW - 2 + (i - 1) * (BOX + 4)
+			local tick, st = button(row, "", BOX, BOX)
+			tick.Position = UDim2.new(0, 14, 0, y)
+			local text = label(row, c[2], 13, Color3.fromRGB(230, 230, 230), FONT_PLAIN)
+			text.Position = UDim2.new(0, 14 + BOX + 8, 0, y)
+			text.Size = UDim2.new(1, -(14 + BOX + 16), 0, BOX)
+			text.TextTruncate = Enum.TextTruncate.AtEnd
+			-- (the words can be tapped too)
+			local hit = realInstance.new("TextButton")
+			hit.BackgroundTransparency = 1
+			hit.Text = ""
+			hit.Position = text.Position
+			hit.Size = text.Size
+			hit.Parent = row
+			ticks[i] = { tick, st, c[1] }
+			tick.Activated:Connect(function() set(c[1]) end)
+			hit.Activated:Connect(function() set(c[1]) end)
+		end
+		belowY = ROW - 2 + #choices * (BOX + 4)
+		control = realInstance.new("Frame")
+		function refreshControl()
+			for _, t in ipairs(ticks) do
+				local on = t[3] == opt.value
+				t[1].Text = on and "✓" or ""
+				t[1].BackgroundColor3 = on and ON_BG or BUTTON
+				t[2].Color = on and ON_STROKE or STROKE
+			end
+		end
 	elseif choices and #choices > 0 then
 		-- a list to pick from
 		control = button(row, "", CW, BOX)
@@ -1526,7 +1631,7 @@ local function optionRow(opt)
 		control.TextTruncate = Enum.TextTruncate.AtEnd
 		function refreshControl() control.Text = valueText(opt) .. "  ▾" end
 		control.Activated:Connect(function()
-			openChoices(nameOf(opt), choices, opt.value, set, isColor)
+			openChoices(nameOf(opt), choices, opt.value, set, true)
 		end)
 	elseif numberSpec then
 		-- - [number] +
@@ -1608,12 +1713,13 @@ local function optionRow(opt)
 	controls[opt] = refresh
 
 	local helpText = (k and k.help) or ""
+	-- (the explanation goes above the tick boxes when there are some: moved down after them otherwise)
 	if opt.help and opt.help ~= "" and opt.help ~= helpText then
 		helpText = helpText ~= "" and (helpText .. " (Relegacy: " .. opt.help .. ")") or opt.help
 	end
 	if helpText ~= "" then
 		local help = label(row, helpText, 11, Color3.fromRGB(185, 185, 185), FONT_PLAIN)
-		help.Position = UDim2.new(0, 8, 0, ROW - 4)
+		help.Position = UDim2.new(0, 8, 0, belowY)
 		help.Size = UDim2.new(1, -16, 0, 0)
 		help.AutomaticSize = Enum.AutomaticSize.Y
 		help.TextWrapped = true
@@ -1630,7 +1736,7 @@ local function buildList()
 		if not c:IsA("UIListLayout") then c:Destroy() end
 	end
 	controls = {}
-	local hint = label(scroll, "Tap a setting to change it. Changes apply by themselves; gold = changed from Relegacy's own (↺ puts it back).",
+	local hint = label(scroll, "Tick what you want. Changes apply by themselves; gold = changed from Relegacy's own (↺ puts it back).",
 		11, Color3.fromRGB(200, 200, 200), FONT_PLAIN)
 	hint.LayoutOrder = nextOrder()
 	hint.Size = UDim2.new(1, -10, 0, 0)
