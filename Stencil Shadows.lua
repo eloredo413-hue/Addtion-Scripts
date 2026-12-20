@@ -187,13 +187,13 @@ local CONFIG = {
 	                                      -- shadows on them, round shadows have fewer sides
 	FrameBudget = 4.2,                    -- milliseconds of work per frame
 	MobileFrameBudget = 2.5,              -- the same on phones and tablets (they have less to spare)
-	LoadingBudget = 9,                    -- milliseconds per frame until the first load is complete (up
+	LoadingBudget = 14,                   -- milliseconds per frame until the first load is complete (up
 	                                      -- to twice this while the game runs smoothly)
-	MobileLoadingBudget = 6,              -- the same on phones (both shrink back toward the normal
+	MobileLoadingBudget = 10,             -- the same on phones (both shrink back toward the normal
 	                                      -- budget when the game drops below ~48 / ~21 fps)
 	HideBuriedFaces = true,               -- no shadows on faces lying flat against other blocks
 	                                      -- (wall ends, the top of a block under another)
-	RegisterPerFrame = 4000,              -- instances scanned per frame at startup (also time-limited)
+	RegisterPerFrame = 10000,             -- instances scanned per frame at startup (also time-limited)
 	PollPerFrame = 250,                   -- resting unanchored parts checked for movement per frame
 
 	-- Roblox's own shadows ----------------------------------------------------------------------
@@ -7034,13 +7034,18 @@ do
 								end
 							end
 						else
-							local small = max(min(size.X, size.Y, size.Z), 0.2)
-							scale = 1 + 2 * g / small
+							-- (Addtion-Scripts) grown by g on every side, each side by itself: scaled as a whole by
+							-- its thinnest side, a thin package or bevelled part grew far past the body along its long
+							-- sides and stuck out of it (the user)
+							local sx, sy, sz = max(size.X, 0.05), max(size.Y, 0.05), max(size.Z, 0.05)
+							scale = V3((sx + 2 * g) / sx, (sy + 2 * g) / sy, (sz + 2 * g) / sz)
 							size += V3(g * 2, g * 2, g * 2)
 						end
 					else
 						local toLight = st.classicHead and headLightDir(cf) or Light.dir
-						cf += toLight * -g
+						-- (Addtion-Scripts) a mesh (a package limb, a bevelled body) moved only part of the way:
+						-- moved the whole way its dark side showed as a dark rim past the body's edge
+						cf += toLight * -(st.classicHead and g or g * 0.5)
 					end
 					if copy.Size ~= size then
 						copy.Size = size
@@ -9378,7 +9383,7 @@ do
 		-- can never be built mustn't keep the big budget on)
 		local since = now - (stats.loadStart or now)
 		local firstLoad = not stats.loaded and (since < 120 or (since < 900 and now - stats.lastBuildAt < 5))
-		RaySample.budget = warm and 40 or (firstLoad and 10 or 3)
+		RaySample.budget = warm and 40 or (firstLoad and 24 or 3)
 		local frameBudget = touchOnly and CONFIG.MobileFrameBudget or CONFIG.FrameBudget
 		local loadBudget = touchOnly and CONFIG.MobileLoadingBudget or CONFIG.LoadingBudget
 		local budget = frameBudget
@@ -9391,7 +9396,7 @@ do
 			stats.loadDt = smooth
 			local b = stats.loadBudget or loadBudget
 			if smooth < (touchOnly and 1 / 27 or 1 / 48) then
-				b = min(b + 0.5, loadBudget * 2)
+				b = min(b + 1.5, loadBudget * 2)
 			elseif smooth > (touchOnly and 1 / 21 or 1 / 36) then
 				b = max(b - 1.5, frameBudget)
 			end
@@ -9920,7 +9925,7 @@ local function mainLoop()
 		if not stats.loaded and ok and res == true and enabled and Light.valid and initialScanDone
 			and addQ.head > addQ.tail then
 			doneFrames += 1
-			if doneFrames >= 30 then
+			if doneFrames >= 10 then
 				stats.loaded = true
 				Diagnostics.hideCounter()
 				stats.loadSeconds = clock() - stats.loadStart
