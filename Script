@@ -878,15 +878,9 @@ local function loadUrl(url, label, patch)
     if not ok or type(src) ~= "string" then return false, "download" end
     if patch then src = patch(src) end
     src = applySpeedups(src)
-    local chunk, compileErr = loadstring(src)
-    if not chunk then
-        -- (Addtion-Scripts) said in the console: a script that failed used to just not appear, with no word why
-        warn("[Loader] " .. tostring(label or url) .. " didn't compile: " .. tostring(compileErr))
-        return false, "compile"
-    end
-    local ok, err = pcall(chunk)
-    if not ok then warn("[Loader] " .. tostring(label or url) .. " stopped with an error: " .. tostring(err)) end
-    return ok, err
+    local chunk = loadstring(src)
+    if not chunk then return false end
+    return pcall(chunk)
 end
 
 -- SETUP BACK / FORWARD (Setup Back Forward.lua in this repo): a round "<" and ">" on each of the setup's questions.

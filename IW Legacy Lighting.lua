@@ -51,11 +51,10 @@ local Settings = {
 	                          -- in 2024 and a script can still set it; in a side-by-side test it looked the same as Voxel.
 	                          -- If a whole map turns dark, set it to false
 	SoftLighting     = true,  -- move the game off Future-style lighting, which makes the map shiny and overbright
-	SunBoost         = 1.4,   -- how much stronger the sun is made. (Addtion-Scripts) 1.4 matches a Brightness 3 sun on
-	                          -- 70-grey shade (the soft Relegacy video look); 2.1 was the old, harsher value
-	AmbientBoost     = 1.05,  -- how much stronger the shade light is made (was 1.2: shade stays grey, not washed out)
-	FutureSunBoost   = 0.95,   -- used instead when the game stays on Future lighting: a weaker sun means less white shine
-	FutureAmbientBoost = 1.45, -- ...and more shade light, so the picture does not get darker overall
+	SunBoost         = 2.1,   -- how much stronger the sun is made. Lower it (try 1.6) if a map is still too bright
+	AmbientBoost     = 1.2,   -- how much stronger the shade light is made
+	FutureSunBoost   = 1.2,   -- used instead when the game stays on Future lighting: a weaker sun means less white shine
+	FutureAmbientBoost = 1.7, -- ...and more shade light, so the picture does not get darker overall
 	PaleParts        = 0.3,   -- pale map parts (white, cream, light green ...) are darkened a little more than the rest, so the
 	                          -- strong sun stops turning them pure white. 0 = off, 0.6 = strong. Characters are left alone
 	DarkGames        = true,  -- a game whose own lighting is dark (horror, night, caves) stays dark instead of being given
@@ -66,12 +65,12 @@ local Settings = {
 	                          -- Off by default: with shadows the sun stops at roofs, and because the script does not boost
 	                          -- a room's own lamps, indoor rooms then turn dull and grey
 	IndoorAmbient    = 0.4,   -- with Shadows on: the shade light indoors / under cover. Outdoors is 0.5; 0.5 here = no difference
-	Saturation       = 0.04,  -- extra colour strength added on top (old Roblox had none: 0; was 0.2, too strong)
+	Saturation       = 0.2,   -- extra colour strength added on top (old Roblox had none: 0)
 	GameColours      = true,  -- (Addtion-Scripts) the game's own colour stays: a tinted shade light (an orange or blue look),
 	                          -- its colour shift and the tint of its colour correction, at this lighting's strength and
 	                          -- shine (old Roblox lighting had those colours too). false = the plain grey light of old
 	GameColourStrength = 1,   -- how much of the game's colour is kept: 1 = all of it, 0.5 = half, 0 = none
-	Contrast         = 0.02,  -- extra contrast added on top (old Roblox had none: 0; was 0.08, too strong)
+	Contrast         = 0.08,  -- extra contrast added on top (old Roblox had none: 0)
 	Outlines         = false, -- thin dark edges on bricks near you, like 2016-2017. Costs performance on big maps
 	OutlineDistance  = 120,   -- how far from the camera bricks get an outline (studs)
 	MaxOutlines      = 1200,
@@ -137,16 +136,6 @@ table.clear(live)
 -- replace the previous run
 ----------------------------------------------------------------------------------------------------
 local genv = (getgenv and getgenv()) or _G
--- (Addtion-Scripts) what was read from "this server" is only kept on this server: an executor that keeps getgenv()
--- across a teleport brought the last game's lighting along (Clone Tycoon's orange in every game afterwards, the user)
-do
-	local here = tostring(game.PlaceId) .. "|" .. tostring(game.JobId)
-	if genv.__LegacyLightingServer ~= here then
-		genv.__LegacyLightingServer = here
-		genv.__LegacyLightingGameValues = nil
-		genv.__LegacyLightingDivisor = nil
-	end
-end
 -- (Addtion-Scripts) the previous run's hand-over stop (the colours stay darkened for this run). An older copy
 -- of the script only has LegacyLightingStop.
 if type(genv.__LegacyLightingReplace) == "function" then
@@ -262,12 +251,11 @@ local function hueOf(c, strength)
 	strength = strength or colourStrength()
 	if typeof(c) ~= "Color3" or strength <= 0 then return Color3.new(1, 1, 1) end
 	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
-	if L < 0.06 then return Color3.new(1, 1, 1) end -- (too dark to have a colour worth keeping)
+	if L < 0.02 then return Color3.new(1, 1, 1) end
 	local r, g, b = c.R / L, c.G / L, c.B / L
 	local top = math.max(r, g, b)
 	if top > 2 then r, g, b = r * 2 / top, g * 2 / top, b * 2 / top end
-	-- (Addtion-Scripts) only a clearly coloured light is kept: a slightly warm or cool grey (most games) is plain grey
-	if math.max(math.abs(r - 1), math.abs(g - 1), math.abs(b - 1)) < 0.15 then return Color3.new(1, 1, 1) end
+	if math.max(math.abs(r - 1), math.abs(g - 1), math.abs(b - 1)) < 0.04 then return Color3.new(1, 1, 1) end
 	return Color3.new(1 + (r - 1) * strength, 1 + (g - 1) * strength, 1 + (b - 1) * strength)
 end
 local function mulColour(a, b)
@@ -1177,8 +1165,8 @@ local function setupLighting()
 
 	-- brighter light, darker colours
 	local intensity = keepColours and 1 or Settings.LegacyIntensity
-	local sunBoost = intensity * (Settings.SunBoost or 1.4)
-	local ambientBoost = intensity * (Settings.AmbientBoost or 1.05)
+	local sunBoost = intensity * (Settings.SunBoost or 2.1)
+	local ambientBoost = intensity * (Settings.AmbientBoost or 1.2)
 	if keepColours then -- nothing was darkened, so only a mild boost
 		sunBoost = Settings.KeepSun or 1.5
 		ambientBoost = Settings.KeepAmbient or 1.3
@@ -1247,9 +1235,9 @@ local function setupLighting()
 	live.applyBoosts = function() -- the sun / shade settings were changed while running
 		if stopped or keepColours then return end
 		if futureMode then
-			useBoost(intensity * (tonumber(Settings.FutureSunBoost) or 0.95), intensity * (tonumber(Settings.FutureAmbientBoost) or 1.45))
+			useBoost(intensity * (tonumber(Settings.FutureSunBoost) or 1.2), intensity * (tonumber(Settings.FutureAmbientBoost) or 1.7))
 		else
-			useBoost(intensity * (tonumber(Settings.SunBoost) or 1.4), intensity * (tonumber(Settings.AmbientBoost) or 1.05))
+			useBoost(intensity * (tonumber(Settings.SunBoost) or 2.1), intensity * (tonumber(Settings.AmbientBoost) or 1.2))
 		end
 	end
 	live.status = function()
@@ -1307,7 +1295,7 @@ local function setupLighting()
 
 		if isWashedMode() or (not accepted and isFutureTechnology()) then
 			futureMode = true
-			useBoost(intensity * (Settings.FutureSunBoost or 0.95), intensity * (Settings.FutureAmbientBoost or 1.45))
+			useBoost(intensity * (Settings.FutureSunBoost or 1.2), intensity * (Settings.FutureAmbientBoost or 1.7))
 			report[#report + 1] = "game stays on Future lighting, so the weaker sun is used"
 		end
 		if darkNote then report[#report + 1] = darkNote end
@@ -1343,9 +1331,9 @@ local function gameTint()
 	for e, rec in pairs(gameEffects) do
 		if rec.Tint and rec.Enabled ~= false and e.Parent then
 			tint = mulColour(tint, lerpColour(Color3.new(1, 1, 1), rec.Tint, strength))
+		elseif rec.HazeColour and e.Parent and (rec.Density or 0) > 0.2 then
+			tint = mulColour(tint, lerpColour(Color3.new(1, 1, 1), hueOf(rec.HazeColour, 1), math.min(0.3, rec.Density * 0.4) * strength))
 		end
-		-- (Addtion-Scripts) the haze's colour is no longer a tint: Roblox's default Atmosphere is orange (199, 170, 107),
-		-- so nearly every game came out warm, as if it had Clone Tycoon's lighting (the user)
 	end
 	return Color3.new(math.clamp(tint.R, 0, 1), math.clamp(tint.G, 0, 1), math.clamp(tint.B, 0, 1))
 end
@@ -1411,19 +1399,19 @@ end
 local function setupEffects()
 	local cc = own(Instance.new("ColorCorrectionEffect"))
 	cc.Name = "LegacyCorrection"
-	cc.Saturation = tonumber(Settings.Saturation) or 0.04
+	cc.Saturation = tonumber(Settings.Saturation) or 0.2
 	cc.Brightness = 0
 	cc.TintColor = Color3.new(1, 1, 1)
 	legacyCC = cc
-	cc.Contrast = tonumber(Settings.Contrast) or 0.02
+	cc.Contrast = tonumber(Settings.Contrast) or 0.08
 	cc:SetAttribute("BPIWLegacyLighting", true) -- (Hammer stuff's other legacy lighting leaves these alone)
 	cc.Parent = Lighting
 	applyGameTint()
 	live.applyTone = function()
 		if stopped then return end
 		applyGameTint()
-		cc.Saturation = tonumber(Settings.Saturation) or 0.04
-		cc.Contrast = tonumber(Settings.Contrast) or 0.02
+		cc.Saturation = tonumber(Settings.Saturation) or 0.2
+		cc.Contrast = tonumber(Settings.Contrast) or 0.08
 	end
 
 	pcall(function()
