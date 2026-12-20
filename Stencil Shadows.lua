@@ -8705,41 +8705,76 @@ do
 	end
 	Diagnostics.commas = commas
 
-	-- The loading counter: a box like Roblox's own notifications, on the right of the screen (above
-	-- the jump button on phones) - "Loading shadows... 63%", how many parts are done, a bar, and a
-	-- Hide button - while the map loads. It slides away once everything is built, or when hidden.
-	local counter = {gui = nil, last = -1, best = -1, bestAt = 0, dismissed = false}
+	-- The loading counter, in the look of Bloxy's menus (Hammer stuff): a dark rounded panel with a grey edge, a gold
+	-- "stencil shadows" heading with its line, Arial Bold, and a green bar like an option that is on. It shows how far
+	-- loading has got, how many parts are done and about how long is left, with a hide button, on the right of the
+	-- screen (above the jump button on phones). When everything is built it says the shadows are ready (the bar full
+	-- and bright), then slides away.
+	local counter = {gui = nil, last = -1, best = -1, bestAt = 0, dismissed = false, startAt = nil, startShare = 0}
 	local touch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 	local SHOWN = touch and UDim2.new(1, -16, 1, -190) or UDim2.new(1, -16, 1, -16)
-	local AWAY = touch and UDim2.new(1, 300, 1, -190) or UDim2.new(1, 300, 1, -16)
+	local AWAY = touch and UDim2.new(1, 320, 1, -190) or UDim2.new(1, 320, 1, -16)
+	local GOLD = Color3.fromRGB(255, 220, 120)
+	local WHITE = Color3.fromRGB(255, 255, 255)
+	local GREY_TEXT = Color3.fromRGB(200, 200, 200)
+	local EDGE = Color3.fromRGB(160, 160, 160)
+	local GREEN = Color3.fromRGB(30, 140, 30)
+	local GREEN_EDGE = Color3.fromRGB(80, 220, 80)
+	local BOLD = nil
+	pcall(function()
+		BOLD = Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+	end)
 
-	local function slide(box, to, done)
+	local function tween(obj, time, props, done)
 		local ok = pcall(function()
-			local tween = game:GetService("TweenService"):Create(box,
-				TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = to})
+			local t = game:GetService("TweenService"):Create(obj,
+				TweenInfo.new(time, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props)
 			if done then
-				tween.Completed:Connect(done)
+				t.Completed:Connect(done)
 			end
-			tween:Play()
+			t:Play()
 		end)
 		if not ok then
-			box.Position = to
+			for k, v in pairs(props) do
+				pcall(function() obj[k] = v end)
+			end
 			if done then
 				done()
 			end
 		end
 	end
+	local function slide(box, to, done)
+		tween(box, 0.35, {Position = to}, done)
+	end
 
-	local function text(parent, name, y, size, font, color)
+	local function corner(parent, r)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(0, r)
+		c.Parent = parent
+		return c
+	end
+	local function stroke(parent, color, thick)
+		local st = Instance.new("UIStroke")
+		st.Color = color
+		st.Thickness = thick
+		st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		st.Parent = parent
+		return st
+	end
+	local function text(parent, name, x, y, w, size, color, align)
 		local l = Instance.new("TextLabel")
 		l.Name = name
 		l.BackgroundTransparency = 1
-		l.Position = UDim2.fromOffset(12, y)
-		l.Size = UDim2.new(1, -24, 0, size + 4)
-		l.Font = font
+		l.Position = UDim2.fromOffset(x, y)
+		l.Size = UDim2.new(w, w == 1 and -(x + 12) or 0, 0, size + 4)
+		if BOLD then
+			l.FontFace = BOLD
+		else
+			l.Font = Enum.Font.ArialBold
+		end
 		l.TextSize = size
 		l.TextColor3 = color
-		l.TextXAlignment = Enum.TextXAlignment.Left
+		l.TextXAlignment = align or Enum.TextXAlignment.Left
 		l.TextTruncate = Enum.TextTruncate.AtEnd
 		l.Text = ""
 		l.Parent = parent
@@ -8762,73 +8797,114 @@ do
 		gui.Name = "StencilShadowsLoading"
 		gui.ResetOnSpawn = false
 		gui.DisplayOrder = 999
+		gui.IgnoreGuiInset = false
 		local box = Instance.new("Frame")
 		box.Name = "Counter"
 		box.AnchorPoint = Vector2.new(1, 1)
 		box.Position = AWAY
-		box.Size = UDim2.fromOffset(260, 112)
-		box.BackgroundColor3 = Color3.fromRGB(28, 30, 33)
-		box.BackgroundTransparency = 0.15
+		box.Size = UDim2.fromOffset(270, 124)
+		box.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+		box.BackgroundTransparency = 0.35
 		box.BorderSizePixel = 0
 		box.Parent = gui
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 10)
-		corner.Parent = box
-		local white, grey = Color3.new(1, 1, 1), Color3.fromRGB(190, 192, 196)
-		counter.title = text(box, "Title", 9, 15, Enum.Font.GothamBold, white)
-		counter.title.Text = "Stencil Shadows"
-		counter.line = text(box, "Text", 29, 13, Enum.Font.Gotham, white)
-		counter.detail = text(box, "Detail", 46, 11, Enum.Font.Gotham, grey)
+		corner(box, 6)
+		stroke(box, EDGE, 1.5)
+		-- the heading, as Hammer's category headings: gold, with a gold line under it
+		local title = text(box, "Title", 12, 8, 1, 16, GOLD)
+		title.Text = "stencil shadows"
+		local line = Instance.new("Frame")
+		line.Name = "Line"
+		line.Position = UDim2.fromOffset(12, 29)
+		line.Size = UDim2.new(1, -24, 0, 1)
+		line.BackgroundColor3 = GOLD
+		line.BackgroundTransparency = 0.5
+		line.BorderSizePixel = 0
+		line.Parent = box
+		counter.line = text(box, "Text", 12, 35, 1, 14, WHITE)
+		counter.pct = text(box, "Percent", 0, 35, 0, 14, WHITE, Enum.TextXAlignment.Right)
+		counter.pct.AnchorPoint = Vector2.new(1, 0)
+		counter.pct.Position = UDim2.new(1, -12, 0, 35)
+		counter.pct.Size = UDim2.fromOffset(60, 18)
+		counter.detail = text(box, "Detail", 12, 53, 1, 12, GREY_TEXT)
+		-- the bar: a grey track and a green fill, like an option that is on
 		local track = Instance.new("Frame")
 		track.Name = "Track"
-		track.Position = UDim2.fromOffset(12, 65)
-		track.Size = UDim2.new(1, -24, 0, 4)
-		track.BackgroundColor3 = Color3.new(1, 1, 1)
-		track.BackgroundTransparency = 0.82
+		track.Position = UDim2.fromOffset(12, 73)
+		track.Size = UDim2.new(1, -24, 0, 8)
+		track.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+		track.BackgroundTransparency = 0.2
 		track.BorderSizePixel = 0
+		track.ClipsDescendants = true
 		track.Parent = box
+		corner(track, 4)
+		counter.trackStroke = stroke(track, EDGE, 1)
 		local bar = Instance.new("Frame")
 		bar.Name = "Bar"
 		bar.Size = UDim2.fromScale(0, 1)
-		bar.BackgroundColor3 = Color3.fromRGB(255, 214, 89)
+		bar.BackgroundColor3 = GREEN
 		bar.BorderSizePixel = 0
 		bar.Parent = track
+		corner(bar, 4)
 		counter.bar = bar
+		-- hide, as Hammer's buttons
 		local hide = Instance.new("TextButton")
 		hide.Name = "Hide"
-		hide.Position = UDim2.fromOffset(12, 77)
+		hide.Position = UDim2.fromOffset(12, 89)
 		hide.Size = UDim2.new(1, -24, 0, 26)
-		hide.BackgroundColor3 = Color3.fromRGB(64, 67, 72)
-		hide.BackgroundTransparency = 0.1
+		hide.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
 		hide.BorderSizePixel = 0
 		hide.AutoButtonColor = true
-		hide.Font = Enum.Font.GothamMedium
-		hide.TextSize = 13
-		hide.TextColor3 = white
-		hide.Text = "Hide"
+		if BOLD then
+			hide.FontFace = BOLD
+		else
+			hide.Font = Enum.Font.ArialBold
+		end
+		hide.TextSize = 14
+		hide.TextColor3 = WHITE
+		hide.Text = "hide"
 		hide.Parent = box
-		local hc = Instance.new("UICorner")
-		hc.CornerRadius = UDim.new(0, 6)
-		hc.Parent = hide
+		corner(hide, 6)
+		stroke(hide, EDGE, 1.5)
 		hide.Activated:Connect(function()
 			-- hidden for the rest of this load (the "Loading complete" notice still comes)
 			counter.dismissed = true
 			Diagnostics.hideCounter()
 		end)
+		counter.hide = hide
 		counter.box = box
+		counter.shown = 0
 		gui.Parent = pg
 		counter.gui = gui
 		slide(box, SHOWN)
 		return counter
 	end
 
+	-- "about 12 s left": from how fast it has been going since the counter came up
+	local function timeLeft(now, share)
+		local t0 = counter.startAt
+		if not t0 or now - t0 < 2 then
+			return nil
+		end
+		local rate = (share - counter.startShare) / (now - t0)
+		if rate <= 1e-4 then
+			return nil
+		end
+		local secs = (1 - share) / rate
+		if secs < 1 then
+			return "almost done"
+		elseif secs < 90 then
+			return string.format("about %d s left", math.ceil(secs))
+		end
+		return string.format("about %d min left", math.ceil(secs / 60))
+	end
+
 	function Diagnostics.showProgress(now)
 		if stats.counterReset then
 			-- a new map is loading in: the counter starts over
 			stats.counterReset = nil
-			counter.best, counter.bestAt, counter.dismissed = -1, 0, false
+			counter.best, counter.bestAt, counter.dismissed, counter.startAt = -1, 0, false, nil
 		end
-		if counter.dismissed or now - counter.last < 0.4 then
+		if counter.dismissed or counter.finishing or now - counter.last < 0.25 then
 			return
 		end
 		counter.last = now
@@ -8844,17 +8920,56 @@ do
 		if not c then
 			return
 		end
+		if not counter.startAt then
+			counter.startAt, counter.startShare = now, share
+		end
 		local pct = math.clamp(math.floor(share * 100), 0, 99)
-		c.line.Text = string.format("Loading shadows... %d%%", pct)
-		c.detail.Text = done and string.format("%s of %s parts", commas(done), commas(total))
-			or "Reading the map"
-		c.bar.Size = UDim2.fromScale(math.clamp(share, 0, 1), 1)
+		c.line.Text = done and "loading shadows" or "reading the map"
+		c.pct.Text = string.format("%d%%", pct)
+		local left = timeLeft(now, share)
+		if done then
+			c.detail.Text = string.format("%s of %s parts", commas(done), commas(total)) .. (left and ("  -  " .. left) or "")
+		else
+			c.detail.Text = left or "finding the parts to shadow"
+		end
+		-- (the bar glides to where it is, never backwards)
+		local want = math.clamp(share, 0, 1)
+		if want > (counter.shown or 0) then
+			counter.shown = want
+			tween(c.bar, 0.3, {Size = UDim2.fromScale(want, 1)})
+		end
+	end
+
+	-- loading is complete: the bar fills and turns bright, "shadows ready", and a moment later it slides away
+	function Diagnostics.finishCounter(seconds)
+		local c = counter
+		if counter.dismissed or not (c.gui and c.box and c.box.Parent) then
+			Diagnostics.hideCounter()
+			return
+		end
+		counter.finishing = true
+		pcall(function()
+			c.line.Text = "shadows ready"
+			c.line.TextColor3 = GREEN_EDGE
+			c.pct.Text = "100%"
+			c.detail.Text = seconds and string.format("loaded in %d s", math.max(1, math.floor(seconds + 0.5))) or ""
+			c.trackStroke.Color = GREEN_EDGE
+			tween(c.bar, 0.25, {Size = UDim2.fromScale(1, 1)})
+		end)
+		task.delay(1.6, function()
+			counter.finishing = nil
+			Diagnostics.hideCounter()
+		end)
 	end
 
 	function Diagnostics.hideCounter()
+		if counter.finishing then
+			return
+		end
 		local gui, box = counter.gui, counter.box
 		if gui then
 			counter.gui, counter.box = nil, nil
+			counter.startAt = nil
 			if box and box.Parent then
 				slide(box, AWAY, function()
 					pcall(gui.Destroy, gui)
@@ -8870,6 +8985,7 @@ do
 			pcall(Diagnostics.gui.Destroy, Diagnostics.gui)
 			Diagnostics.gui, Diagnostics.label = nil, nil
 		end
+		counter.finishing = nil -- (stopping: away at once, even while it says ready)
 		Diagnostics.hideCounter()
 	end
 end
@@ -9927,8 +10043,8 @@ local function mainLoop()
 			doneFrames += 1
 			if doneFrames >= 10 then
 				stats.loaded = true
-				Diagnostics.hideCounter()
 				stats.loadSeconds = clock() - stats.loadStart
+				safeCall(Diagnostics.finishCounter, stats.loadSeconds)
 				if CONFIG.LoadingMessage and stats.newMaps > 0 then
 					local secs = math.max(1, math.floor(stats.loadSeconds + 0.5))
 					Diagnostics.notifyOnce("loaded" .. stats.newMaps,
