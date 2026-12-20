@@ -19,6 +19,8 @@
 --   Bloom        (true)   a Bloom, SunRays (true) sun rays, DepthOfField (false) depth of field: as Roblox makes them
 --   ClassicSky   (false)  the video's sky (Roblox's classic default sky)
 --   Tonemapper   (true)   the Retro tonemapper (a ColorGradingEffect)
+--   NoTint       (true)   no colour tint from the model: a colour correction it adds is made grey, and a tinted Lighting
+--                          colour it sets is made the grey of the same brightness (it turned everything green, the user)
 -- The model's own settings (the first five) are put into its scripts before they run, so they count from the
 -- next time it starts: the model has no off switch, so it is started once per game. The last two change at once.
 --
@@ -52,6 +54,7 @@ local SETTINGS = {
 	DepthOfField = opt("DepthOfField", false),
 	ClassicSky = opt("ClassicSky", false),
 	Tonemapper = opt("Tonemapper", true),
+	NoTint = opt("NoTint", true),
 }
 
 local saved = {}
@@ -240,6 +243,83 @@ function makeEnv(s)
 		{ __index = base, __newindex = base })
 end
 
+
+----------------------------------------------------------------------------------------------------
+-- NO TINT (NoTint): what the model adds to Lighting / the camera while it runs is noted (so turning it off takes it
+-- away, clones too, not only what it makes with Instance.new), and a colour tint from it is made grey: a colour
+-- correction's TintColor, and a clearly coloured Lighting colour it sets. Each is said once in the console.
+----------------------------------------------------------------------------------------------------
+local modelChildren = Env.__RelegacyChildren or setmetatable({}, { __mode = "k" })
+Env.__RelegacyChildren = modelChildren
+local guardConns = {}
+local told = {}
+local function say(key, text)
+	if told[key] then return end
+	told[key] = true
+	print("[Relegacy] no tint: " .. text)
+end
+local function tinted(c)
+	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
+	if L < 0.03 then return false, L end
+	local top = math.max(c.R, c.G, c.B)
+	local low = math.min(c.R, c.G, c.B)
+	return (top - low) / math.max(top, 1e-3) > 0.12, L
+end
+local function grey(c)
+	local L = 0.3 * c.R + 0.59 * c.G + 0.11 * c.B
+	return Color3.new(L, L, L)
+end
+local function neutralEffect(e)
+	if not SETTINGS.NoTint then return end
+	pcall(function()
+		if e:IsA("ColorCorrectionEffect") then
+			local function fix()
+				local t = e.TintColor
+				if tinted(t) then
+					say("cc" .. e.Name, string.format("%s's tint (%d, %d, %d) made white", e:GetFullName(),
+						t.R * 255, t.G * 255, t.B * 255))
+					e.TintColor = Color3.new(1, 1, 1)
+				end
+			end
+			fix()
+			table.insert(guardConns, e:GetPropertyChangedSignal("TintColor"):Connect(fix))
+		end
+	end)
+end
+local LIGHT_COLOURS = { "Ambient", "OutdoorAmbient", "ColorShift_Top", "ColorShift_Bottom", "FogColor" }
+-- (the model's start, once per game: what is added to Lighting then is the model's)
+Env.__RelegacyStartWindow = Env.__RelegacyStartWindow or 0
+local function inStart()
+	return os.clock() < Env.__RelegacyStartWindow
+end
+local function watchModel()
+	local cam = workspace.CurrentCamera
+	for _, parent in ipairs({ Lighting, cam }) do
+		if parent then
+			table.insert(guardConns, parent.ChildAdded:Connect(function(child)
+				if not inStart() then return end
+				if child:IsA("PostEffect") or child:IsA("Sky") or child:IsA("Atmosphere") or child:IsA("Clouds") then
+					for _, ours in ipairs(addedEffects) do if ours == child then return end end
+					modelChildren[child] = true
+					task.defer(neutralEffect, child)
+				end
+			end))
+		end
+	end
+	for _, prop in ipairs(LIGHT_COLOURS) do
+		table.insert(guardConns, Lighting:GetPropertyChangedSignal(prop):Connect(function()
+			-- (with the video's lighting on, every Lighting colour is meant grey: kept so all along; else only the
+			-- model's start, so the game's own coloured lighting stays)
+			if not SETTINGS.NoTint or not (SETTINGS.VideoLighting or inStart()) then return end
+			local c = Lighting[prop]
+			if typeof(c) == "Color3" and tinted(c) then
+				say(prop, string.format("Lighting.%s set to (%d, %d, %d): made grey", prop, c.R * 255, c.G * 255, c.B * 255))
+				Lighting[prop] = grey(c)
+			end
+		end))
+	end
+end
+
 local function startModel()
 	local ok, objects = pcall(function() return game:GetObjects("rbxassetid://" .. ASSET_ID) end)
 	if not ok or type(objects) ~= "table" or #objects == 0 then
@@ -281,8 +361,14 @@ local function startModel()
 end
 
 applyLighting()
+-- (a rerun for a lighting setting: what the model added earlier gets the no-tint check again)
+for child in pairs(modelChildren) do
+	if child.Parent then neutralEffect(child) end
+end
+watchModel()
 if not Env.__RelegacyModelStarted then
 	Env.__RelegacyModelStarted = true
+	Env.__RelegacyStartWindow = os.clock() + 20
 	Env.__RelegacyCreated = created
 	task.spawn(startModel)
 else
@@ -291,6 +377,8 @@ else
 end
 
 Env.__RelegacyCleanup = function()
+	for _, c in ipairs(guardConns) do pcall(function() c:Disconnect() end) end
+	guardConns = {}
 	for _, c in ipairs(conns) do pcall(function() c:Disconnect() end) end
 	conns = {}
 	for prop, box in pairs(saved) do
@@ -311,4 +399,5 @@ Env.__RelegacyStop = function()
 	if made then
 		for obj in pairs(made) do pcall(function() obj:Destroy() end) end
 	end
+	for obj in pairs(Env.__RelegacyChildren or {}) do pcall(function() obj:Destroy() end) end
 end

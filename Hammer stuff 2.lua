@@ -109,6 +109,7 @@ task.spawn(function()
 		isRelegacySunRaysEnabled   = config.isRelegacySunRaysEnabled ~= false,
 		isRelegacyDofEnabled       = config.isRelegacyDofEnabled or false,
 		isRelegacySkyEnabled       = config.isRelegacySkyEnabled or false,
+		isRelegacyNoTintEnabled    = config.isRelegacyNoTintEnabled ~= false,
 		isRelegacyLightingEnabled  = config.isRelegacyLightingEnabled ~= false,
 		isRelegacyTonemapEnabled   = config.isRelegacyTonemapEnabled ~= false,
 		is2014ShadowsEnabled    = config.is2014ShadowsEnabled or false,
@@ -514,15 +515,10 @@ task.spawn(function()
 	do
 		-- a colour at full strength, its own colour kept: its brightest part goes all the way up (dark red -> pure
 		-- red, grey -> white); black stays black (it has no colour to turn up)
-		-- (Addtion-Scripts) a dark colour is turned up only part of the way, and a nearly black one not at all: a
-		-- colour shift of (0, 2, 0), as a day / night cycle passes through, became pure green and flashed in
 		local function maxOut(c)
 			local m = math.max(c.R, c.G, c.B)
-			if m <= 0.06 then return c end
-			local full = Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
-			local t = math.clamp((m - 0.06) / 0.24, 0, 1)
-			t = t * t * (3 - 2 * t)
-			return c:Lerp(full, t)
+			if m <= 0.002 then return c end
+			return Color3.new(math.min(c.R / m, 1), math.min(c.G / m, 1), math.min(c.B / m, 1))
 		end
 		local function same(a, b)
 			return math.abs(a.R - b.R) < 0.002 and math.abs(a.G - b.G) < 0.002 and math.abs(a.B - b.B) < 0.002
@@ -539,23 +535,13 @@ task.spawn(function()
 			local ok, now = pcall(function() return obj[prop] end)
 			if not ok or typeof(now) ~= "Color3" then return end
 			if saveTo[prop] == nil then saveTo[prop] = now end
-			-- (what this wrote last: its own write coming back is not the game's colour, or a dark colour turned up
-			-- part of the way would be turned up again and again)
-			local written = nil
 			local want = maxOut(now)
-			if not same(now, want) then
-				written = want
-				pcall(function() obj[prop] = want end)
-			end
+			if not same(now, want) then pcall(function() obj[prop] = want end) end
 			table.insert(lState.conns, obj:GetPropertyChangedSignal(prop):Connect(function()
 				if not lState.active then return end
 				local c = obj[prop]
-				if written and same(c, written) then return end
 				local w = maxOut(c)
-				if not same(c, w) then
-					written = w
-					pcall(function() obj[prop] = w end)
-				end
+				if not same(c, w) then pcall(function() obj[prop] = w end) end
 			end))
 		end
 
@@ -5864,6 +5850,7 @@ task.spawn(function()
 				DepthOfField = state.isRelegacyDofEnabled == true,
 				ClassicSky = state.isRelegacySkyEnabled == true,
 				Tonemapper = state.isRelegacyTonemapEnabled == true,
+				NoTint = state.isRelegacyNoTintEnabled == true,
 			}
 		end
 		local function runRelegacy()
@@ -6263,6 +6250,17 @@ task.spawn(function()
 				onEnable      = actions.relegacySettingChanged,
 				onDisable     = actions.relegacySettingChanged,
 				helpText      = "The video's ColorGrading with the Retro tonemapper. Changes at once."
+			},
+			{
+				containerName = "RelegacyNoTintContainer",
+				checkboxName  = "RelegacyNoTintCheckbox",
+				helpName      = "RelegacyNoTintHelpButton",
+				label         = "no color tint",
+				stateKey      = "isRelegacyNoTintEnabled",
+				keepOnUnselect = true,
+				onEnable      = actions.relegacySettingChanged,
+				onDisable     = actions.relegacySettingChanged,
+				helpText      = "No color tint from Relegacy (it could turn everything green): a color correction it adds is made white, and a colored lighting color it sets is made the grey of the same brightness. The console says what it caught. Changes at once."
 			},
 		},
 	})
