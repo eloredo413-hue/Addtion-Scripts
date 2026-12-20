@@ -610,6 +610,18 @@ local function splitTop(inner)
 	return items
 end
 
+-- (a settings table is one named like one: Settings, Config, Options, Outlines, Surfaces... A list of data in its code,
+-- like { name = "Mesh", prop = "TextureID" }, isn't settings: anything inside an unnamed table is left out)
+local CONFIG_NAMES = { "setting", "config", "option", "pref", "relegacy", "outline", "surface", "lighting", "technology" }
+local function configName(name)
+	local n = string.lower(name or "")
+	for _, w in ipairs(CONFIG_NAMES) do
+		if string.find(n, w, 1, true) then return true end
+	end
+	return false
+end
+local parseStrict = true
+
 local function parseScript(script, src, where)
 	local rec = { segs = {} }
 	local stack = {}
@@ -620,7 +632,9 @@ local function parseScript(script, src, where)
 	local lineNo = 0
 	local notesTaken = false
 	local function inConfig()
-		return stack[1] ~= nil and stack[1].root
+		local top = stack[#stack]
+		if not (stack[1] ~= nil and stack[1].root) or (top and top.anon) then return false end
+		return not parseStrict or stack[1].nameOk == true
 	end
 	local function newOption(path, key, raw, comment)
 		local pathText = table.concat(path, ".")
@@ -668,7 +682,10 @@ local function parseScript(script, src, where)
 			local name = string.match(t, "^local%s+([%a_][%w_]*)%s*=%s*{$") or string.match(t, "^([%a_][%w_]*)%s*=%s*{$")
 				or string.match(t, "^%[[\"']([^\"']+)[\"']%]%s*=%s*{$") or (t == "return {" and "settings") or nil
 			if name then
-				table.insert(stack, { name = name, root = (#stack == 0 and #indent == 0) or (stack[1] ~= nil and stack[1].root) })
+				local parent = stack[#stack]
+				table.insert(stack, { name = name, root = (#stack == 0 and #indent == 0) or (stack[1] ~= nil and stack[1].root),
+					anon = parent ~= nil and parent.anon,
+					nameOk = (#stack == 0 and (configName(name) or name == "settings")) or (stack[1] ~= nil and stack[1].nameOk) })
 				pending = {}
 			elseif string.match(t, "^}%s*[,;%)]?$") then
 				table.remove(stack)
@@ -709,7 +726,7 @@ local function parseScript(script, src, where)
 							handled = true
 						end
 					end
-				elseif #stack == 0 and not seenFunction then
+				elseif #stack == 0 and not seenFunction and not parseStrict then
 					local b3, k3, e3, v3, a3 = string.match(code, "^(%s*local%s+)([%a_][%w_]*)(%s*=%s*)(.-)(%s*;?%s*)$")
 					if k3 and isLiteral(v3) then
 						local opt = newOption({}, k3, v3, comment)
@@ -725,7 +742,10 @@ local function parseScript(script, src, where)
 				end
 				if not handled then
 					local opens, closes = braces(code)
-					for _ = 1, opens do table.insert(stack, { name = "", root = stack[1] ~= nil and stack[1].root }) end
+					for _ = 1, opens do
+						table.insert(stack, { name = "", root = stack[1] ~= nil and stack[1].root, anon = true,
+							nameOk = stack[1] ~= nil and stack[1].nameOk })
+					end
 					for _ = 1, closes do table.remove(stack) end
 				end
 				pending = {}
@@ -798,7 +818,20 @@ end
 local VALUE_CLASSES = { BoolValue = true, NumberValue = true, IntValue = true, StringValue = true, Color3Value = true,
 	BrickColorValue = true, Vector3Value = true }
 
+local readOptionsPass
 local function readOptions(pristine)
+	-- (first only tables named like settings; if none is found, every named table at the top, as before)
+	parseStrict = true
+	local scripts, unread = readOptionsPass(pristine)
+	local any = false
+	for _, opt in ipairs(OPTIONS) do if opt.source == "script" then any = true break end end
+	if not any then
+		parseStrict = false
+		scripts, unread = readOptionsPass(pristine)
+	end
+	return scripts, unread
+end
+function readOptionsPass(pristine)
 	OPTIONS, PARSED, NOTES = {}, {}, {}
 	local scripts, unread = 0, 0
 	local list = pristine:GetDescendants()
