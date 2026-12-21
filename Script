@@ -65,6 +65,15 @@ if getgenv().DialogBubbleHiderCleanup then
     getgenv().DialogBubbleHiderCleanup = nil
 end
 getgenv().BloxyEraLoopId = nil
+-- (Addtion-Scripts) the executor's own loadstring, kept from the first time this loader runs in a server, before any hook
+-- of ours is on it: Bloxy's own script is started with it (see BLOXY'S TOPBAR WAITS FOR MORE GUIS)
+if getgenv().BP_BaseLS == nil then getgenv().BP_BaseLS = getgenv().loadstring or loadstring end
+-- Bloxy's own whole script (247 KB): its topbar GUIs are written inside it, so it has every topbar's marks in it too.
+-- No topbar hook may take it for a topbar. (None of Bloxy's topbar scripts has these three in it.)
+getgenv().BP_IsBloxyMain = function(code)
+    return type(code) == "string" and #code > 100000 and string.find(code, "BloxyParadoxConfig.json", 1, true) ~= nil
+        and string.find(code, "RunInvincible", 1, true) ~= nil and string.find(code, "BloxyParadoxProject", 1, true) ~= nil
+end
 
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
@@ -480,6 +489,7 @@ do
         local real = genv.loadstring or loadstring
         local passing = {}
         local function isBloxyTopbar(code)
+            if genv.BP_IsBloxyMain(code) then return false end -- (Bloxy itself, not one of its topbars)
             if string.find(code, 'local project = rbxmSuite.launch("rbxassetid://111872120766790"', 1, true) then return true end
             if string.find(code, "Filtered Plastic parts updated to SmoothPlastic", 1, true) then return true end -- (2013 / 2012 / 2010)
             if #code < 300 and string.find(code, "pastebin.com/raw/", 1, true) and string.find(code, "topbar", 1, true) then return true end -- (2014 / 2015)
@@ -526,12 +536,27 @@ do
         print("[Loader] Bloxy isn't running yet: starting Bloxy Paradox Classic Edition first")
         task.spawn(function()
             local ok, err = pcall(function()
-                local code = game:HttpGet(BLOXY_URL)
-                if writefile and type(code) == "string" and #code > 20000 then
-                    pcall(writefile, "BloxyParadoxScript.lua", code)
+                local got, code = pcall(function() return game:HttpGet(BLOXY_URL) end)
+                if got and genv.BP_IsBloxyMain(code) then
+                    if writefile then pcall(writefile, "BloxyParadoxScript.lua", code) end
+                else
+                    -- (the gist didn't answer: the copy remembered the last time it did)
+                    local saved = nil
+                    pcall(function()
+                        if isfile and readfile and isfile("BloxyParadoxScript.lua") then saved = readfile("BloxyParadoxScript.lua") end
+                    end)
+                    if not genv.BP_IsBloxyMain(saved) then
+                        error("its script couldn't be downloaded (" .. tostring(got and "not Bloxy's script" or code) .. ")", 0)
+                    end
+                    warn("[Loader] Bloxy's gist didn't answer: starting the copy of Bloxy kept from last time")
+                    code = saved
                 end
-                local fn, loadErr = loadstring(code, "Bloxy")
-                if not fn then error(loadErr) end
+                -- (with the executor's own loadstring: no topbar hook may take Bloxy itself for one of its GUIs. Bloxy's
+                -- own topbars still go through the hooks: it calls loadstring for them by name, later.)
+                local load = genv.BP_BaseLS
+                if type(load) ~= "function" then load = loadstring end
+                local fn, loadErr = load(code, "Bloxy")
+                if not fn then error(loadErr, 0) end
                 fn()
             end)
             if not ok then warn("[Loader] Bloxy didn't start: " .. tostring(err)) end
@@ -1393,6 +1418,11 @@ loadUrl(URL_SAFECHAT_HOOK, "SafeChat Hook", function(src)
         return 'local URL_SAFECHAT = "' .. repoCopy .. '"'
     end)
     if count == 0 then warn("[Loader] SafeChat Hook: its link wasn't found, so it keeps its own Better SafeChat") end
+    -- (Bloxy's own whole script has the SafeChat mark in it too: it mustn't be taken for the SafeChat script)
+    local n
+    patched, n = string.gsub(patched, "if not fired and isSafeChat%(code%) then",
+        "if not fired and not (getgenv().BP_IsBloxyMain and getgenv().BP_IsBloxyMain(code)) and isSafeChat(code) then")
+    if n == 0 then warn("[Loader] SafeChat Hook: its check wasn't found, so Bloxy itself could be taken for the SafeChat script") end
     return patched
 end)
 -- (with the setup's < > on, the terrain picked loads after the last question)
