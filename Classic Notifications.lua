@@ -241,9 +241,23 @@ local function closeAsk()
 	end
 end
 
+-- (Addtion-Scripts) brought in front of everything again: GUIs that also use the highest DisplayOrder and were made
+-- later went over it; the one put in last is drawn on top
+local function bringToFront()
+	if not gui then return end
+	pcall(function()
+		local parent = gui.Parent
+		if parent then
+			gui.Parent = nil
+			gui.Parent = parent
+		end
+	end)
+end
+
 local function openAsk(question, userId, onAccept, onDecline)
 	if not running or not gui then return end
 	closeAsk()
+	bringToFront()
 	local frame = Instance.new("Frame")
 	frame.Name = "AskBox"
 	frame.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -328,6 +342,7 @@ end
 local function friendRequest(player)
 	if friendNotes[player.UserId] then return end
 	friendNotes[player.UserId] = true -- (set again to the notification below)
+	bringToFront()
 	local note = notify("Friend Request", "From " .. player.Name, headshot(player.UserId), {
 		userId = player.UserId,
 		sticky = true, -- stays until its x is pressed (tapping it only opens the Accept / Decline box)
@@ -536,7 +551,7 @@ function api.Start(newMode)
 	gui = Instance.new("ScreenGui")
 	gui.Name = GUI_NAME
 	gui.ResetOnSpawn = false
-	gui.DisplayOrder = 900
+	gui.DisplayOrder = 2147483647 -- (in front of every GUI: the friend request must never be under one)
 	gui.IgnoreGuiInset = true
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Global
 

@@ -339,9 +339,20 @@ local function findDialog()
 	return nil
 end
 
+local oldSeenFor = nil -- the request (its time) the old prompt has been on screen for
+
 local function dialogVisible()
 	local dialog = findDialog()
-	return dialog ~= nil and dialog.Visible == true
+	local shown = dialog ~= nil and dialog.Visible == true
+	if shown then oldSeenFor = lastRequestAt end
+	return shown
+end
+
+-- (Addtion-Scripts) the old prompt has been seen for the purchase going on: Roblox's own prompt stays hidden for it
+-- (it came up a moment later and covered the old one) until Buy is pressed in the old one
+local function oldSeen()
+	if oldSeenFor == lastRequestAt then return true end
+	return dialogVisible()
 end
 
 -- a fresh run of the 2016 scripts: what the last run made is removed first, so its state (a purchase it is still
@@ -410,18 +421,42 @@ end
 local onNativeActivity -- (below)
 
 local function isModernPrompt(inst)
-	if inst == host then return false end
-	if not (inst:IsA("ScreenGui") or inst:IsA("LayerCollector")) then return false end
-	return string.find(string.lower(inst.Name), "purchase", 1, true) ~= nil
+	if inst == host or (host and inst:IsDescendantOf(host)) then return false end
+	if DIALOG_NAMES[inst.Name] then return false end -- (the old prompt's own dialog, before it is brought here)
+	if string.find(string.lower(inst.Name), "purchase", 1, true) == nil then return false end
+	if inst:IsA("LayerCollector") then return true end
+	-- (newer clients: the prompt can be a frame in RobloxGui instead of a ScreenGui of its own)
+	return inst:IsA("GuiObject") and inst.Parent ~= nil and inst.Parent.Name == "RobloxGui"
+end
+
+-- shown / hidden: a ScreenGui's Enabled, a frame's Visible
+local function nativeOn(inst)
+	if inst:IsA("LayerCollector") then return inst.Enabled end
+	return inst.Visible
+end
+local function setNativeOn(inst, on)
+	pcall(function()
+		if inst:IsA("LayerCollector") then inst.Enabled = on else inst.Visible = on end
+	end)
+end
+
+local function nativeContainers()
+	local list = { CoreGui }
+	local holder = guiHolder()
+	if holder ~= CoreGui then table.insert(list, holder) end
+	local robloxGui = CoreGui:FindFirstChild("RobloxGui")
+	if robloxGui then table.insert(list, robloxGui) end
+	return list
 end
 
 local function hideNative(inst)
 	if hiddenNative[inst] or not isModernPrompt(inst) then return end
-	hiddenNative[inst] = { was = inst.Enabled }
-	pcall(function() inst.Enabled = false end)
+	hiddenNative[inst] = { was = nativeOn(inst) }
+	setNativeOn(inst, false)
 	-- the app turns itself on when it has a prompt to show: kept off while the old prompt runs
-	table.insert(nativeConns, inst:GetPropertyChangedSignal("Enabled"):Connect(function()
-		if running and not nativeShown and inst.Enabled then pcall(function() inst.Enabled = false end) end
+	local prop = inst:IsA("LayerCollector") and "Enabled" or "Visible"
+	table.insert(nativeConns, inst:GetPropertyChangedSignal(prop):Connect(function()
+		if running and not nativeShown and nativeOn(inst) then setNativeOn(inst, false) end
 	end))
 	-- a prompt opening in it: if no request told us about it, it is shown
 	table.insert(nativeConns, inst.DescendantAdded:Connect(function(obj)
@@ -431,7 +466,7 @@ end
 
 local function hideAllNative()
 	nativeShown = false
-	for _, container in ipairs({ CoreGui, guiHolder() }) do
+	for _, container in ipairs(nativeContainers()) do
 		pcall(function()
 			for _, child in ipairs(container:GetChildren()) do hideNative(child) end
 			table.insert(nativeConns, container.ChildAdded:Connect(function(child)
@@ -447,7 +482,7 @@ local function releaseNative()
 	for _, c in ipairs(nativeConns) do pcall(function() c:Disconnect() end) end
 	nativeConns = {}
 	for inst, rec in pairs(hiddenNative) do
-		pcall(function() if inst.Parent then inst.Enabled = rec.was end end)
+		if inst.Parent then setNativeOn(inst, rec.was) end
 	end
 	hiddenNative = {}
 end
@@ -458,10 +493,10 @@ local function showNative(reason)
 	nativeShown = true
 	watchdog = nil
 	releaseNative()
-	for _, container in ipairs({ CoreGui, guiHolder() }) do
+	for _, container in ipairs(nativeContainers()) do
 		pcall(function()
 			for _, child in ipairs(container:GetChildren()) do
-				if isModernPrompt(child) then child.Enabled = true end
+				if isModernPrompt(child) then setNativeOn(child, true) end
 			end
 		end)
 	end
@@ -469,7 +504,7 @@ local function showNative(reason)
 end
 
 local function nativeHasPrompt()
-	for _, container in ipairs({ CoreGui, guiHolder() }) do
+	for _, container in ipairs(nativeContainers()) do
 		local found = false
 		pcall(function()
 			for _, child in ipairs(container:GetChildren()) do
@@ -489,7 +524,7 @@ end
 -- presses Roblox's own Cancel (with the executor's firesignal / getconnections)
 local function pressNativeCancel()
 	local pressed = false
-	for _, container in ipairs({ CoreGui, guiHolder() }) do
+	for _, container in ipairs(nativeContainers()) do
 		pcall(function()
 			for _, child in ipairs(container:GetChildren()) do
 				if isModernPrompt(child) then
@@ -595,7 +630,7 @@ local function startWatchdog()
 	watchdog = mine
 	task.delay(WATCHDOG_SECONDS, function()
 		if watchdog ~= mine or not running or nativeShown then return end
-		if dialogVisible() then return end -- the old prompt is showing: all good
+		if oldSeen() then return end -- the old prompt is showing (or was): all good
 		fallbacks = fallbacks + 1
 		warn("[Old Purchase Prompt] the old prompt did not appear " .. WATCHDOG_SECONDS .. " s after a purchase request: Roblox's own prompt is shown instead.")
 		showNative()
@@ -643,7 +678,8 @@ onNativeActivity = function()
 	task.delay(0.4, function()
 		if not running or nativeShown then return end
 		if os.clock() - lastRequestAt < 1.5 or lastRequestAt ~= seen then return end -- a request we know about
-		if dialogVisible() then return end
+		if oldSeen() then return end
+		if os.clock() - lastRequestAt < 30 and findDialog() then return end -- (the old prompt is still on its way)
 		fallbacks = fallbacks + 1
 		showNative("Roblox's prompt opened for a purchase no event told us about: it is shown.")
 	end)
