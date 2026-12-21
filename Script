@@ -391,6 +391,14 @@ do
     local pg = player:WaitForChild("PlayerGui", 30)
     if pg and not pg:FindFirstChild("BloxyParadoxProject") and not genv.BP_BloxyStarting then
         genv.BP_BloxyStarting = true
+        -- the game's own sky, before Bloxy can put its saved 2008 sky up (Hammer stuff 1 puts this one back when a
+        -- skybox is unticked; false = the game has none, so Roblox's default sky comes back)
+        if genv.BP_OriginalSky == nil then
+            pcall(function()
+                local sky = game:GetService("Lighting"):FindFirstChildWhichIsA("Sky")
+                genv.BP_OriginalSky = (sky and sky:Clone()) or false
+            end)
+        end
         print("[Loader] Bloxy isn't running yet: starting Bloxy Paradox Classic Edition first")
         task.spawn(function()
             local ok, err = pcall(function()
