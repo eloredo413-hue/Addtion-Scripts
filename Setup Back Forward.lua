@@ -435,6 +435,9 @@ local function remember(btn)
 	if not isAnswerText(btn.Text) and btn.Name == "TextButton" then return end
 	if isTopbar(title) and isBloxyTopbarOption(btn) then
 		-- one of Bloxy's own years: a year of More guis' picked before it on this question doesn't stay waiting
+		if Env.BP_PendingTopbar or Env.BP_2023Variant then
+			print("[BP topbar] mark " .. tostring(Env.BP_PendingTopbar) .. " cleared: Bloxy's own " .. tostring(btn.Text) .. " was tapped")
+		end
 		Env.BP_PendingTopbar = nil
 		Env.BP_2023Variant = nil
 	end
@@ -647,6 +650,7 @@ local function finish(why)
 	table.clear(pickOrder)
 	saveAnswers()
 	print(string.format("[Setup Back/Forward] %s: %d of Bloxy's picks and %d of the addons' load now", why, given, ran))
+	print("[BP topbar] the setup is done (" .. tostring(why) .. "): its picks loaded; mark " .. tostring(Env.BP_PendingTopbar))
 end
 
 finishLater = function()
@@ -845,6 +849,10 @@ local function onPage(frame, title)
 		topbarShown = topbarShown + 1
 		if topbarShown > 1 then
 			-- back at the topbar: More guis' pick from before isn't kept (picked again, or given again with ">")
+			if Env.BP_PendingTopbar or Env.BP_2023Variant then
+				print("[BP topbar] mark " .. tostring(Env.BP_PendingTopbar) .. " cleared: the topbar question came again ("
+					.. topbarShown .. " times)")
+			end
 			Env.BP_PendingTopbar = nil
 			Env.BP_2023Variant = nil
 		end

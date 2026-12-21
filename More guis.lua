@@ -85,6 +85,7 @@ do
 
 	local function fetchURL(url, label)
 		print("[" .. label .. "] Fetching...")
+		if label ~= "2014 fix" then print("[BP topbar] the " .. label .. " GUI loads in place of Bloxy's: downloading it") end
 		local tries = { url, url }
 		local gist = GIST_FALLBACKS[label]
 		if gist and gist ~= url then table.insert(tries, gist) end
@@ -104,6 +105,7 @@ do
 			if i < #tries then task.wait(1) end
 		end
 		warn("[" .. label .. "] HTTP fetch failed: " .. tostring(lastProblem))
+		print("[BP topbar] the " .. label .. " GUI couldn't be downloaded")
 		return nil
 	end
 
@@ -347,6 +349,7 @@ end
 				return code .. "\n-- " .. PICK_SIG[pending]
 			end
 			print("[Hooks] the " .. tostring(pending) .. " pick was left over from before: Bloxy's own GUI loads as picked")
+			print("[BP topbar] the " .. tostring(pending) .. " mark was dropped: the GUI picked is " .. tostring(pick))
 			env.BP_PendingTopbar = nil
 			pending = nil
 		end
@@ -388,6 +391,13 @@ end
 
 		local pending = getgenv().BP_PendingTopbar
 		local variant = getgenv().BP_2023Variant
+		do
+			local kind = bloxyTopbar(code)
+			if kind then
+				print("[BP topbar] Bloxy's " .. kind .. " topbar script came: mark " .. tostring(pending) .. ", 2023 variant "
+					.. tostring(variant) .. ", the GUI picked " .. tostring(getgenv().BloxyTopbarPick))
+			end
+		end
 
 		if pending then
 			if pending == "2024" and code:find(SIG_2023, 1, true) then
@@ -512,11 +522,13 @@ end
 
 			if variant == "new" then
 				print("[2023 Hook] Loading NEW 2023 GUI...")
+				print("[BP topbar] the 2023 new GUI loads (2023 variant new)")
 				local src = fetchURL(URL_2023_NEW, "2023 new")
 				if src then return _ORIG_LS(src, name) end
 				warn("[2023 Hook] NEW fetch failed — falling back to base 2023.")
 			elseif variant == "old" then
 				print("[2023 Hook] Loading OLD 2023 GUI...")
+				print("[BP topbar] the 2023 old GUI loads (2023 variant old)")
 				local src = fetchURL(URL_2023_OLD, "2023 old")
 				if src then return alsoLoadHere(_ORIG_LS(src, name)) end
 				warn("[2023 Hook] OLD fetch failed — falling back to base 2023.")
@@ -528,6 +540,7 @@ end
 			getgenv().BPGuiLoadingUntil = os.clock() + 45
 			local pickNow = tostring(getgenv().BloxyTopbarPick or "none")
 			print("[Hooks] Bloxy's own " .. bloxyTopbar(code) .. " GUI is loading (the GUI picked: " .. pickNow .. ")")
+			print("[BP topbar] Bloxy's own " .. bloxyTopbar(code) .. " GUI loads (nothing swapped in)")
 		end
 		return _ORIG_LS(code, name)
 	end
@@ -714,6 +727,20 @@ task.spawn(function()
 	-- handler found was called before, and when another script had hooked the button first, Bloxy's never ran: its pick
 	-- stayed "none" (nothing loaded) or the year picked before it (Bloxy's 2014 instead of 2008 ...).
 	local getUps = (debug and debug.getupvalues) or getupvalues
+	local setUp = (debug and debug.setupvalue) or setupvalue
+	-- (Addtion-Scripts) each step of a topbar pick, in Roblox's developer console (/console in the chat, search "BP topbar")
+	local function trace(text) print("[BP topbar] " .. text) end
+	getgenv().BPTopbarTrace = trace
+	-- Bloxy's pick (its currentSelectionId) as one of its year handlers holds it: the handler's only text upvalue
+	local function selectionOf(fn)
+		if type(fn) ~= "function" or not getUps then return nil end
+		local ok, ups = pcall(getUps, fn)
+		if not ok or type(ups) ~= "table" then return nil end
+		for k, v in pairs(ups) do
+			if type(v) == "string" then return k, v end
+		end
+		return nil
+	end
 	local function isBloxyHandler(fn)
 		if type(fn) ~= "function" or not getUps then return false end
 		local ok, ups = pcall(getUps, fn)
@@ -803,7 +830,17 @@ task.spawn(function()
 					local function pressBloxy2023(fallbackBtn)
 						if bloxy2023Handler then
 							pcall(bloxy2023Handler)
+							-- (Addtion-Scripts) Bloxy's pick must now be its 2023, the script the GUI picked is swapped in for:
+							-- else it is put there (Bloxy's confirm reads the same value)
+							local k, sel = selectionOf(bloxy2023Handler)
+							if k ~= nil and sel ~= "2023" and setUp then
+								trace("Bloxy's pick stayed " .. tostring(sel) .. " after its 2023 handler: set to 2023")
+								pcall(setUp, bloxy2023Handler, k, "2023")
+								k, sel = selectionOf(bloxy2023Handler)
+							end
+							trace("Bloxy's pick is now " .. tostring(sel) .. (k == nil and " (its value couldn't be read)" or ""))
 						elseif fallbackBtn then
+							trace("Bloxy's own 2023 handler wasn't found: the 2023 old button is pressed for it")
 							fireOriginal(fallbackBtn)
 						end
 					end
@@ -858,6 +895,13 @@ task.spawn(function()
 							end
 
 							bloxy2023Handler = originalHandler
+							do
+								local k, sel = selectionOf(originalHandler)
+								trace("Bloxy's 2023 button: " .. (originalHandler == nil and "no handler reached"
+									or (isBloxyHandler(originalHandler) and "its year handler taken" or "a handler taken (not its year one)"))
+									.. ", pick " .. tostring(sel) .. " (getconnections " .. tostring(getconnections ~= nil)
+									.. ", getupvalues " .. tostring(getUps ~= nil) .. ", setupvalue " .. tostring(setUp ~= nil) .. ")")
+							end
 							noTranslate(btn2023)
 							btn2023.Text = "2023 new"
 							btn2023.MouseButton1Click:Connect(function()
@@ -866,6 +910,7 @@ task.spawn(function()
 								getgenv().BP_PendingTopbar = nil
 								getgenv().BP_2023Variant = "new"
 								print("[2023 new] Selected.")
+								trace("2023 new pressed (a tap, or another year pressing it)")
 								if originalHandler then pcall(originalHandler) end
 								updateToggle(frame, "2023 new")
 							end)
@@ -886,6 +931,7 @@ task.spawn(function()
 								getgenv().BP_PendingTopbar = nil
 								getgenv().BP_2023Variant = "old"
 								print("[2023 old] Selected.")
+								trace("2023 old pressed (a tap, or another year pressing it)")
 								if originalHandler then pcall(originalHandler) end
 								updateToggle(frame, "2023 old")
 							end)
@@ -918,6 +964,7 @@ task.spawn(function()
 								pressBloxy2023(btn2023Old)
 								markPick("2024")
 								print("[2024] Selected — will load on confirm.")
+								trace("2024 picked in the list: mark " .. tostring(getgenv().BP_PendingTopbar) .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
 								updateToggle(frame, "2024")
 							end)
 
@@ -946,6 +993,7 @@ task.spawn(function()
 								pressBloxy2023(anchor)
 								markPick("2021")
 								print("[2021] Selected — will load on confirm.")
+								trace("2021 picked in the list: mark " .. tostring(getgenv().BP_PendingTopbar) .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
 								updateToggle(frame, "2021")
 							end)
 
@@ -975,6 +1023,7 @@ task.spawn(function()
 								pressBloxy2023(btn2023Old)
 								markPick("2019")
 								print("[2019] Selected — will load on confirm.")
+								trace("2019 picked in the list: mark " .. tostring(getgenv().BP_PendingTopbar) .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
 								updateToggle(frame, "2019")
 							end)
 
@@ -1004,6 +1053,7 @@ task.spawn(function()
 								pressBloxy2023(btn2023Old)
 								markPick("2017")
 								print("[2017] Selected — will load on confirm.")
+								trace("2017 picked in the list: mark " .. tostring(getgenv().BP_PendingTopbar) .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
 								updateToggle(frame, "2017")
 							end)
 

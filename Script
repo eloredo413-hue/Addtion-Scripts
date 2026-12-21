@@ -389,6 +389,7 @@ do
             getgenv().BP_2023Variant = entry.variant
             getgenv().Force2008BubbleChat = entry.force2008Bubbles == true
             print("[Loader] skip setup: the topbar picked last time (" .. pick .. ") is put back for Bloxy")
+            print("[BP topbar] skip setup: the " .. pick .. " picked last time is marked again")
         end
         getgenv().BloxyTopbarPick = pick
         restoredTopbarPick = pick
@@ -4245,6 +4246,8 @@ end
         do
             local pick = (listText and cleanListText(listText)) or getgenv().BP_PendingTopbar
             getgenv().BloxyTopbarPick = pick and tostring(pick) or nil
+            print("[BP topbar] confirm: the list says " .. tostring(listText) .. ", mark " .. tostring(getgenv().BP_PendingTopbar)
+                .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
             -- kept for "skip setup" (see THE TOPBAR PICKED IN MORE GUIS at the top)
             if pick and writefile then
                 pcall(function()
