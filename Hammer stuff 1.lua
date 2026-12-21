@@ -261,10 +261,28 @@ task.spawn(function()
 	------------------------------------------------------------
 	local originalSky = nil
 
-	for _, child in ipairs(Lighting:GetChildren()) do
-		if child:IsA("Sky") then
-			originalSky = child:Clone()
-			break
+	-- (Addtion-Scripts) the game's own sky, not one of ours: after a rejoin Bloxy has already put its saved 2008 sky
+	-- up when this runs, so that was kept as "the original" and unticking 2008 put the 2008 sky straight back. The
+	-- loader keeps the sky from before Bloxy started (getgenv().BP_OriginalSky, false for none); without it, a sky
+	-- that is there while a skybox box is saved ticked (or one we made) is not taken, and unticking leaves Roblox's
+	-- default sky.
+	do
+		local genv = (getgenv and getgenv()) or {}
+		local kept = genv.BP_OriginalSky
+		if kept ~= nil then
+			if kept then originalSky = kept:Clone() end
+		else
+			local skyTicked = config.isSkyboxEnabled == true or config.isSkybox2013Enabled == true
+				or config.isSkybox2009Enabled == true
+			for _, child in ipairs(Lighting:GetChildren()) do
+				if child:IsA("Sky") then
+					if not skyTicked and not child:GetAttribute("BPSky") then
+						originalSky = child:Clone()
+					end
+					break
+				end
+			end
+			pcall(function() genv.BP_OriginalSky = (originalSky and originalSky:Clone()) or false end)
 		end
 	end
 
@@ -649,6 +667,7 @@ task.spawn(function()
 
 				if sky then
 
+					pcall(function() sky:SetAttribute("BPSky", true) end)
 					sky.Parent = Lighting
 
 					pcall(function()
@@ -693,6 +712,7 @@ task.spawn(function()
 				for _, object in ipairs(objects) do
 
 					if object:IsA("Sky") then
+						pcall(function() object:SetAttribute("BPSky", true) end)
 						object.Parent = Lighting
 						return
 					end
@@ -704,6 +724,7 @@ task.spawn(function()
 						)
 
 					if found then
+						pcall(function() found:SetAttribute("BPSky", true) end)
 						found.Parent = Lighting
 						return
 					end
@@ -735,6 +756,7 @@ task.spawn(function()
 		if hd then
 			clearSkies()
 			hd.Name = "NullPlainsky2009"
+			pcall(function() hd:SetAttribute("BPSky", true) end)
 			hd.Parent = Lighting
 			print("[Bloxy Paradox] 2009 Skybox (null_plainsky HD) applied.")
 			return
@@ -760,6 +782,7 @@ task.spawn(function()
 			end)
 			if not failed then
 				clearSkies()
+				pcall(function() sky:SetAttribute("BPSky", true) end)
 				sky.Parent = Lighting
 				print("[Bloxy Paradox] 2009 Skybox (null_plainsky, " .. set[2] .. ") applied.")
 				return
@@ -778,6 +801,7 @@ task.spawn(function()
 			end)
 			if found then
 				clearSkies()
+				pcall(function() found:SetAttribute("BPSky", true) end)
 				found.Parent = Lighting
 				print("[Bloxy Paradox] 2009 Skybox (null_plainsky, library copy " .. id .. ") applied.")
 				return
