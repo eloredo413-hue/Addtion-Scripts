@@ -175,7 +175,21 @@ do
 	for key, value in pairs(YEARS[YEAR]) do Settings[key] = value end
 	-- Hammer stuff's "iw legacy lighting" ticked too: the era's look with iw's overhaul, the legacy trick (every colour
 	-- darkened and the light boosted to match) instead of lighting only
-	if g0.BPIWLightingOverhaul then Settings.KeepColours = false end
+	if g0.BPIWLightingOverhaul then
+		Settings.KeepColours = false
+		-- (Addtion-Scripts) with iw's overhaul the sun was made 2.1 times stronger and the shade only 1.2: sunlit sides far
+		-- brighter than the shaded ones, much harsher than 2014-2017 Roblox (the user's 2016 screenshots: a bright, even
+		-- light with pale shade, next to this one). The sun and the shade are now raised alike, as in iw's own toned-down
+		-- file, with no extra colour or contrast on top.
+		Settings.SunBoost = 1.3
+		Settings.AmbientBoost = 1.3
+		Settings.FutureSunBoost = 0.9
+		Settings.FutureAmbientBoost = 1.6
+		Settings.Saturation = 0
+		Settings.Contrast = 0
+		Settings.ToneBrightness = 0.02
+		Settings.IndoorAmbient = 0.45
+	end
 	g0.BPIWLightingYearRunning = YEAR .. (g0.BPIWLightingOverhaul and " + iw" or "")
 end
 

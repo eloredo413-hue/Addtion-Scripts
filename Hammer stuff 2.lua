@@ -4405,6 +4405,28 @@ task.spawn(function()
 			end
 			return result
 		end
+		-- (Addtion-Scripts) OLD NEON (Old Neon.lua): with the iw legacy lighting on (alone or with an era), neon parts get the
+		-- soft glow they had before 2017 (the user's reference); off again with it
+		local NEON_URL = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Old%20Neon.lua"
+		local neonOn = false
+		local function syncNeon()
+			local want = running ~= nil and (running == "normal" or string.sub(running, 1, 3) == "iw+")
+			if want == neonOn then return end
+			neonOn = want
+			if want then
+				task.spawn(function()
+					local ok, err = pcall(function()
+						local src = sources[NEON_URL] or game:HttpGet(NEON_URL)
+						local fn = assert(loadstring(src, "OldNeon"))
+						sources[NEON_URL] = src
+						if neonOn then fn() end
+					end)
+					if not ok then warn("[Old Neon] couldn't load: " .. tostring(err)) end
+				end)
+			elseif type(genv.BPOldNeonStop) == "function" then
+				pcall(genv.BPOldNeonStop)
+			end
+		end
 		local function follow()
 			if busy then return end
 			busy = true
@@ -4424,6 +4446,7 @@ task.spawn(function()
 					end
 				end
 				busy = false
+				syncNeon()
 			end)
 		end
 		-- what should run, from the ticks (each tick or untick has already set its state when this runs)
