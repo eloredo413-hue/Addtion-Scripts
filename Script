@@ -129,6 +129,8 @@ do
         for _, mark in ipairs(MARKS) do
             if string.find(message, mark, 1, true) then hit = true break end
         end
+        -- (the setup's < > going on without them is a notice, not a failure)
+        if string.find(message, "[Setup Back/Forward]", 1, true) then hit = false end
         if not hit or os.clock() - lastAt < 2 then return end
         lastAt = os.clock()
         shown = shown + 1
