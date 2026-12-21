@@ -532,6 +532,8 @@ end
 
 	pcall(function() getgenv().loadstring = patched end)
 	pcall(function() _G.loadstring = patched end)
+	-- (Addtion-Scripts) a topbar of Bloxy's that was waiting for this hook (the loader's BLOXY'S TOPBAR WAITS FOR MORE GUIS)
+	getgenv().BP_MoreGuisReady = true
 	print("[Hooks] Installed.")
 end
 
