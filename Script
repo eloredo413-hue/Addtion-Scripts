@@ -1413,11 +1413,6 @@ do
     end
     -- (a topbar Bloxy ran before this is let through now: see BLOXY'S TOPBAR WAITS FOR MORE GUIS)
     getgenv().BP_MoreGuisReady = true
-    -- (on screen: picking one of these years before now found nothing in the list)
-    if type(getgenv().BPNotice) == "function" then
-        pcall(getgenv().BPNotice, "[Loader] More guis is in: 2024, 2021, 2019, 2017, 2015 early, 2013 mobile, 2011, 2008, 2006 "
-            .. "and 2005 are in the topbar list now")
-    end
 end
 -- (the Old R15 / 2008 FE animation swap, on top of More guis' loadstring: see R15 OLD ANIMATIONS above)
 if getgenv().BP_R15WrapLoadstring then pcall(getgenv().BP_R15WrapLoadstring) end

@@ -96,9 +96,6 @@ do
 				-- (Addtion-Scripts) on screen too, and any error in the next 45 s shows there (the GUI starting)
 				if label ~= "2014 fix" then
 					getgenv().BPGuiLoadingUntil = os.clock() + 45
-					if type(getgenv().BPNotice) == "function" then
-						pcall(getgenv().BPNotice, "[GUI] the " .. label .. " GUI was downloaded: it is starting now")
-					end
 				end
 				if ownLegacy then src = ownLegacy(src) end
 				return src
@@ -531,10 +528,6 @@ end
 			getgenv().BPGuiLoadingUntil = os.clock() + 45
 			local pickNow = tostring(getgenv().BloxyTopbarPick or "none")
 			print("[Hooks] Bloxy's own " .. bloxyTopbar(code) .. " GUI is loading (the GUI picked: " .. pickNow .. ")")
-			if type(getgenv().BPNotice) == "function" then
-				pcall(getgenv().BPNotice, "[GUI] Bloxy's own " .. bloxyTopbar(code) .. " GUI is loading (the GUI picked: "
-					.. pickNow .. ", mark: " .. tostring(getgenv().BP_PendingTopbar) .. ")")
-			end
 		end
 		return _ORIG_LS(code, name)
 	end
@@ -840,10 +833,22 @@ task.spawn(function()
 							if getconnections then
 								local ok, conns = pcall(getconnections, btn2023.MouseButton1Click)
 								if ok and type(conns) == "table" then
+									-- (Addtion-Scripts) Bloxy's own handler, the one that holds its option ({ text, id }): the button's
+									-- first one is its click sound (Bloxy's buttons connect that first), and 2017 / 2019 / 2021 /
+									-- 2024 / 2023 new / 2023 old only played the click: Bloxy's pick never became its 2023, so the
+									-- GUI picked never loaded in place of it
 									for _, conn in ipairs(conns) do
-										if conn.Function then
+										if conn.Function and isBloxyHandler(conn.Function) then
 											originalHandler = conn.Function
 											break
+										end
+									end
+									if not originalHandler then
+										for _, conn in ipairs(conns) do
+											if conn.Function then
+												originalHandler = conn.Function
+												break
+											end
 										end
 									end
 									for _, conn in ipairs(conns) do
