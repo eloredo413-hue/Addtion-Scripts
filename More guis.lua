@@ -303,6 +303,14 @@ end
 	-- * a mark that is the GUI confirmed, with Bloxy running another year's script (its own pick was the one from before),
 	--   still loads the GUI confirmed.
 	local bloxyTopbar -- (below)
+	-- (Addtion-Scripts) Bloxy's own whole script: its topbar GUIs are written inside it, so it has all their marks in it.
+	-- It goes straight through, never taken for one of its topbars (that swapped Bloxy itself for a GUI, or held it back).
+	local function isBloxyMain(code)
+		local check = getgenv().BP_IsBloxyMain
+		if type(check) == "function" then return check(code) end
+		return type(code) == "string" and #code > 100000 and code:find("BloxyParadoxConfig.json", 1, true) ~= nil
+			and code:find("RunInvincible", 1, true) ~= nil and code:find("BloxyParadoxProject", 1, true) ~= nil
+	end
 	local PICK_SIG = {
 		["2024"] = SIG_2023, ["2021"] = SIG_2023, ["2019"] = SIG_2023, ["2017"] = SIG_2023,
 		["2015early"] = SIG_2014,
@@ -322,6 +330,7 @@ end
 	-- 2021 and 2023 old GUIs launch the same model, the 2013 mobile GUI has the same Year = 2013 - and they mustn't start
 	-- a GUI again)
 	bloxyTopbar = function(code)
+		if isBloxyMain(code) then return nil end -- (Bloxy itself: every topbar's marks are written inside it)
 		if code:find('local project = rbxmSuite.launch("rbxassetid://' .. SIG_2023, 1, true) then return "2023 (w.i.p)" end
 		if code:find(SIG_2013, 1, true) and code:find("Filtered Plastic parts updated to SmoothPlastic", 1, true) then return "2013" end
 		if #code < 300 and code:find(SIG_2014, 1, true) and not code:find("2015 EARLY HOOK", 1, true) then return "2014" end
@@ -358,7 +367,7 @@ end
 
 	local heldSaid = false
 	local function patched(code, name)
-		if type(code) ~= "string" then
+		if type(code) ~= "string" or isBloxyMain(code) then
 			return _ORIG_LS(code, name)
 		end
 		-- (Addtion-Scripts) With the setup's < > on (Setup Back Forward.lua), nothing loads until the last question:
