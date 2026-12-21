@@ -2050,18 +2050,43 @@ local function refreshHudInventory()
 	local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
 	local equipped = char and char:FindFirstChildOfClass("Tool")
 
-	local tools = {}
-	if equipped then table.insert(tools, equipped) end
+	-- (Addtion-Scripts) each tool keeps its own slot, like a real inventory: the one held used to be put first and the
+	-- rest moved along, so the slots changed every time something was picked (the user: it "cycles")
+	local have = {}
+	if equipped then have[equipped] = true end
 	if backpack then
 		for _, t in ipairs(backpack:GetChildren()) do
-			if t:IsA("Tool") then table.insert(tools, t) end
+			if t:IsA("Tool") then have[t] = true end
 		end
 	end
+	for i = 1, 8 do
+		local t = hudSlotTools[i]
+		if t and not have[t] then hudSlotTools[i] = nil end -- (gone: its slot is free)
+	end
+	local placed = {}
+	for i = 1, 8 do
+		if hudSlotTools[i] then placed[hudSlotTools[i]] = true end
+	end
+	local function place(t)
+		if placed[t] then return end
+		for i = 1, 8 do
+			if not hudSlotTools[i] then
+				hudSlotTools[i] = t
+				placed[t] = true
+				return
+			end
+		end
+	end
+	if backpack then
+		for _, t in ipairs(backpack:GetChildren()) do
+			if t:IsA("Tool") then place(t) end
+		end
+	end
+	if equipped then place(equipped) end
 
 	for i = 1, 8 do
 		local btn = hudSlotButtons[i]
-		local tool = tools[i]
-		hudSlotTools[i] = tool
+		local tool = hudSlotTools[i]
 		if btn and btn.Parent then
 			local icon = btn:FindFirstChild("Icon")
 			local lbl = btn:FindFirstChild("Label")
