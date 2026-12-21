@@ -74,6 +74,69 @@ local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 --========================================================
+-- (Addtion-Scripts) WHY A GUI DIDN'T LOAD, ON SCREEN: a GUI that fails (a download, a model, a script error) only said
+-- so in the console, which is hard to reach on a phone. Those errors and warnings now also show for 12 s in a small box
+-- at the top of the screen (at most one every 2 s, 8 in all), so a screenshot says what went wrong.
+-- getgenv().BP_NoErrorBox = true turns it off.
+--========================================================
+do
+    local env = getgenv()
+    if env.BPErrorBoxConn then pcall(function() env.BPErrorBoxConn:Disconnect() end) end
+    local LogService = game:GetService("LogService")
+    local MARKS = { "PARADOX", "[Legacy]", "[Loader]", "[Hook", "fetch failed", "couldn't", "didn't load", "not available",
+        "GetObjects", "getcustomasset", "rbxm", "Suite" }
+    local shown, lastAt, holder, list = 0, 0, nil, nil
+    local function box()
+        if holder and holder.Parent then return list end
+        holder = Instance.new("ScreenGui")
+        holder.Name = "BPErrorBox"
+        holder.DisplayOrder = 2147483646
+        holder.ResetOnSpawn = false
+        holder.IgnoreGuiInset = true
+        list = Instance.new("Frame")
+        list.BackgroundTransparency = 1
+        list.Position = UDim2.new(0.5, -230, 0, 44)
+        list.Size = UDim2.new(0, 460, 0, 300)
+        list.Parent = holder
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 4)
+        layout.Parent = list
+        local ok = pcall(function() holder.Parent = (gethui and gethui()) or CoreGui end)
+        if not ok then holder.Parent = Players.LocalPlayer:WaitForChild("PlayerGui") end
+        return list
+    end
+    local function show(text)
+        local l = box()
+        local label = Instance.new("TextLabel")
+        label.AutomaticSize = Enum.AutomaticSize.Y
+        label.Size = UDim2.new(1, 0, 0, 20)
+        label.BackgroundColor3 = Color3.fromRGB(120, 20, 20)
+        label.BackgroundTransparency = 0.15
+        label.BorderSizePixel = 0
+        label.TextColor3 = Color3.new(1, 1, 1)
+        label.Font = Enum.Font.ArialBold
+        label.TextSize = 13
+        label.TextWrapped = true
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Text = "  " .. string.sub(text, 1, 220)
+        label.Parent = l
+        task.delay(12, function() pcall(function() label:Destroy() end) end)
+    end
+    env.BPErrorBoxConn = LogService.MessageOut:Connect(function(message, kind)
+        if env.BP_NoErrorBox or shown >= 8 then return end
+        if kind ~= Enum.MessageType.MessageError and kind ~= Enum.MessageType.MessageWarning then return end
+        local hit = false
+        for _, mark in ipairs(MARKS) do
+            if string.find(message, mark, 1, true) then hit = true break end
+        end
+        if not hit or os.clock() - lastAt < 2 then return end
+        lastAt = os.clock()
+        shown = shown + 1
+        task.defer(function() pcall(show, message) end)
+    end)
+end
+
+--========================================================
 -- PICTURES AND MODELS FROM FILES (getcustomasset): everything this loader's scripts show from a file goes through
 -- getcustomasset: the 2012-2016 GUIs (the Legacy model), the 2005 / 1989 Windows XP pieces, the 2011 icons, the 2012
 -- sparkles, the loading screens, the save and presets icons. On the user's phone all of them stopped showing at once
@@ -147,6 +210,9 @@ do
         end
         local function wrapped(path, ...)
             if type(path) ~= "string" then return real(path, ...) end
+            -- (Addtion-Scripts) only pictures are copied: a model (.rbxm, the 2012-2019 GUIs) is binary, and read and written
+            -- back by the executor it can come out broken (then those GUIs never came). Models go to the executor as they are.
+            if not isPicturePath(path) then return real(path, ...) end
             local okRead, data = pcall(readfile, path)
             if not okRead or type(data) ~= "string" then return real(path, ...) end
             -- the same file, unchanged since it was last handed out this run: the same id
@@ -554,8 +620,11 @@ do
         return false
     end
     -- a model file is a real one only if it starts like one (a failed download leaves "Not Found" or a web page)
+    -- (Addtion-Scripts) the start only: a model is binary, and some executors' readfile hands back less of it than there
+    -- is (it stopped at the first zero byte), so a good model read as too short and was thrown away every time: the
+    -- 2017 / 2019 GUIs and the 2012-2016 ones then said the model couldn't be downloaded
     local function isModelData(data)
-        return type(data) == "string" and #data > 20000 and string.sub(data, 1, 7) == "<roblox"
+        return type(data) == "string" and string.sub(data, 1, 7) == "<roblox"
     end
     local function isModelFile(path)
         local ok, data = pcall(function() return readfile(path) end)
