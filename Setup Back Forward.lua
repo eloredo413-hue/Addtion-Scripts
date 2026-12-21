@@ -1107,6 +1107,26 @@ Env.BPWizard = {
 	holdCode = function(code)
 		return W.session and type(code) == "string" and bloxyCodes[code] == true
 	end,
+	-- (Saved Settings, a preset loaded in the middle of the setup) back to the setup's first question, the topbar one, so
+	-- the preset answers the whole setup from the start. true once the first question is on screen (or already was).
+	toStart = function(timeout)
+		if not W.session then return false end
+		local deadline = os.clock() + (timeout or 6)
+		while busy and os.clock() < deadline do task.wait(0.05) end
+		if current and isTopbar(current.title) then return true end
+		local first = history[1]
+		if not (first and first.show and isTopbar(first.title)) then return false end
+		if index > 1 or (current and current.title ~= first.title) then
+			pcall(navigateTo, 1)
+		end
+		while os.clock() < deadline do
+			local f = restingFrame()
+			local t = f and questionTitle(f)
+			if t and isTopbar(t) then return true end
+			task.wait(0.05)
+		end
+		return false
+	end,
 	-- a press a script made on a question (Saved Settings giving saved answers): remembered as its answer
 	noteTap = function(btn)
 		if not (W.session and typeof(btn) == "Instance" and btn:IsA("TextButton")) then return end

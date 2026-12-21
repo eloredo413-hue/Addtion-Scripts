@@ -395,6 +395,7 @@ local destroyed = false
 local refreshList
 local replaying = false  -- the setup is being answered with saved answers
 local tookOver = false   -- the player tapped an answer themselves meanwhile: the rest is theirs
+local cancelReplay = false -- another load (a preset pressed again) takes over from the answers being given
 
 local function connect(signal, fn)
 	local c = signal:Connect(fn)
@@ -848,6 +849,7 @@ local function answerSetup(answers, files, name, firstWait)
 			return answerButton(frame, a)
 		end
 		while not destroyed do
+			if cancelReplay then stopReason = "another load took over" break end
 			if tookOver then stopReason = "you answered the setup yourself: the rest of it is up to you" break end
 			local frame, title = currentQuestion(isAnswered)
 			if not frame then
@@ -1044,9 +1046,21 @@ local function loadFiles(sourceFiles, name, remember)
 	end
 	-- one load at a time: a second one while the first is still putting its files in place or answering the setup
 	-- mixed the two files (its files written over the first's while the first's answers were still being given)
-	if applying or replaying then
+	if applying then
 		print("[Saved Settings] \"" .. tostring(name) .. "\" not loaded: another load is still going; try again when it's done")
 		return false, "busy"
+	end
+	-- (a preset pressed again, or another one, while the last one is still answering the setup: that one stops and this
+	-- one goes, instead of nothing happening - the user pressed again when the setup stood still)
+	if replaying then
+		cancelReplay = true
+		local waitUntil = os.clock() + 3
+		while replaying and os.clock() < waitUntil do task.wait(0.05) end
+		cancelReplay = false
+		if replaying then
+			print("[Saved Settings] \"" .. tostring(name) .. "\" not loaded: the last load is still answering the setup")
+			return false, "busy"
+		end
 	end
 	applying = true
 	-- a GUI of More guis' picked before (waiting for its Confirm) mustn't come back instead of this file's
@@ -1164,6 +1178,19 @@ local function loadFiles(sourceFiles, name, remember)
 	end
 	-- Paradox closes (this panel and Bloxy's hammer panel): the setup is answered with nothing in the way
 	if closeParadox then pcall(closeParadox) end
+	-- (Addtion-Scripts) loaded in the middle of the setup (a question after the topbar one on screen, e.g. after tapping
+	-- something else first): with the setup's < > on, back to its first question, so the file answers the whole setup
+	-- from the start. It stood still on the question it was loaded on (the user's recording: the animations one).
+	do
+		local w = Env.BPWizard
+		local q, t = currentQuestion()
+		if q and t and not string.find(string.lower(t), "topbar", 1, true) and type(w) == "table"
+			and type(w.toStart) == "function" and type(w.deferring) == "function" and w.deferring() then
+			local ok, back = pcall(w.toStart, 6)
+			print("[Saved Settings] loaded in the middle of the setup: " .. ((ok and back) and "back to its first question"
+				or "couldn't go back to its first question, answering from here"))
+		end
+	end
 	-- the setup (GUI, safe chat, explosion, ...): answered now if it is on screen, or as soon as it shows
 	local onScreen = setupOnScreen()
 	if not onScreen then
