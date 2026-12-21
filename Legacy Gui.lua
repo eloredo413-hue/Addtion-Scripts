@@ -182,7 +182,33 @@ Run(Settings.OldConsole == true, function()
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/yeku/forks/refs/heads/main/Scripts/LegacyConsole.luau"))()
 end)
 
-Run(Settings.OldGraphics == true, function()
+-- (Addtion-Scripts) the hammer's lighting options decide the lighting: with any of them on (IW / legacy / 2006-07 lighting,
+-- remove lighting, remove pro, remove effects, the 2005 / 2006 / 2012 colours) the GUI doesn't switch the lighting engine
+-- and adds no colour grading of its own on top of theirs (the user: loading 2012 made the lighting super high contrast;
+-- 2014's colours went wild and its IW lighting looked off)
+local HammerLighting = function()
+	local genv = Environment()
+	if (genv.__LegacyLightingGameValues ~= nil) then
+		return true
+	end
+	local ok, config = pcall(function()
+		return game:GetService("HttpService"):JSONDecode(readfile("BloxyParadoxConfig.json"))
+	end)
+	if (not ok or type(config) ~= "table") then
+		return false
+	end
+	for _, key in next, {
+		"isIWLegacyLightingEnabled", "isLegacyLightingEnabled", "is2006LightingEnabled", "isRemoveLightingEnabled",
+		"isRemoveProEnabled", "isRemoveEffectsEnabled", "is2005ColorsEnabled", "is2006ColorsEnabled", "is2012ColorsEnabled",
+	} do
+		if (config[key] == true) then
+			return true
+		end
+	end
+	return false
+end
+
+Run(Settings.OldGraphics == true and not HammerLighting(), function()
 	if (sethiddenproperty) then
 		task.spawn(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
 	end

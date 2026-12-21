@@ -138,6 +138,10 @@ do
 		{ 'CoreGui:WaitForChild("ExperienceChat"):WaitForChild("bubbleChat")', 'getgenv().BP_Legacy.Bubbles()' },
 		{ 'RobloxGui.NotificationFrame.Parent = LegacyGui',
 		  'if RobloxGui:FindFirstChild("NotificationFrame") then RobloxGui.NotificationFrame.Parent = LegacyGui end' },
+		-- (the hammer's lighting options decide the lighting: no engine switch or colour grading of the GUI's own on top
+		-- of them, see the loader's BP_Legacy.HammerLighting)
+		{ 'Run(Settings.OldGraphics == true, function()',
+		  'Run(Settings.OldGraphics == true and not (getgenv().BP_Legacy.HammerLighting and getgenv().BP_Legacy.HammerLighting()), function()' },
 	}
 	local function replacePlain(text, old, new)
 		local out, from, count = {}, 1, 0

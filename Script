@@ -512,6 +512,21 @@ do
     function helpers.Suite()
         return env.Suite or helpers.LoadSuite()
     end
+    -- true when one of the hammer's lighting options is on (IW / legacy / 2006-07 lighting, remove lighting, remove
+    -- pro, remove effects, the 2005 / 2006 / 2012 colours): the GUIs' "old graphics" then leaves the lighting to them
+    function helpers.HammerLighting()
+        if env.__LegacyLightingGameValues ~= nil then return true end
+        local ok, config = pcall(function()
+            return game:GetService("HttpService"):JSONDecode(readfile("BloxyParadoxConfig.json"))
+        end)
+        if not ok or type(config) ~= "table" then return false end
+        for _, key in ipairs({ "isIWLegacyLightingEnabled", "isLegacyLightingEnabled", "is2006LightingEnabled",
+            "isRemoveLightingEnabled", "isRemoveProEnabled", "isRemoveEffectsEnabled", "is2005ColorsEnabled",
+            "is2006ColorsEnabled", "is2012ColorsEnabled" }) do
+            if config[key] == true then return true end
+        end
+        return false
+    end
     -- a model file is a real one only if it starts like one (a failed download leaves "Not Found" or a web page)
     local function isModelData(data)
         return type(data) == "string" and #data > 20000 and string.sub(data, 1, 7) == "<roblox"
