@@ -17,8 +17,8 @@ local MAX_PARTS = 200     -- neon parts given a glow at most (a phone stays smoo
 local MAX_SIZE = 24       -- studs: a part longer than this on any side gets none (walls, floors, buildings)
 local LAYERS = {
 	-- grows by (studs on each side), how see-through, how much whiter than the part
-	{ grow = 0.18, transparency = 0.72, white = 0.2 },
-	{ grow = 0.45, transparency = 0.88, white = 0 },
+	{ grow = 0.15, transparency = 0.78, white = 0.2 },
+	{ grow = 0.4, transparency = 0.9, white = 0 },
 }
 local WHITE = Color3.new(1, 1, 1)
 
@@ -107,6 +107,14 @@ local function watch(part)
 		if part.Material == NEON then addGlow(part) end
 	end))
 end
+
+-- (the first version's smoke particles, if that copy is still in this server: taken away)
+task.spawn(function()
+	for i, d in ipairs(workspace:GetDescendants()) do
+		if d:IsA("ParticleEmitter") and d.Name == GLOW_NAME then pcall(function() d:Destroy() end) end
+		if i % 2000 == 0 then task.wait() end
+	end
+end)
 
 table.insert(conns, workspace.DescendantAdded:Connect(function(d)
 	if alive and d:IsA("Part") and d.Name ~= GLOW_NAME then task.defer(watch, d) end

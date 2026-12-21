@@ -93,6 +93,13 @@ do
 			local src, problem = fetchOnce(link)
 			if src then
 				print("[" .. label .. "] Fetched " .. #src .. " bytes" .. (link ~= url and " (from its gist: the usual link didn't answer)" or "") .. ".")
+				-- (Addtion-Scripts) on screen too, and any error in the next 45 s shows there (the GUI starting)
+				if label ~= "2014 fix" then
+					getgenv().BPGuiLoadingUntil = os.clock() + 45
+					if type(getgenv().BPNotice) == "function" then
+						pcall(getgenv().BPNotice, "[GUI] the " .. label .. " GUI was downloaded: it is starting now")
+					end
+				end
 				if ownLegacy then src = ownLegacy(src) end
 				return src
 			end
@@ -295,6 +302,7 @@ end
 	--   is used;
 	-- * a mark that is the GUI confirmed, with Bloxy running another year's script (its own pick was the one from before),
 	--   still loads the GUI confirmed.
+	local bloxyTopbar -- (below)
 	local PICK_SIG = {
 		["2024"] = SIG_2023, ["2021"] = SIG_2023, ["2019"] = SIG_2023, ["2017"] = SIG_2023,
 		["2015early"] = SIG_2014,
@@ -310,12 +318,17 @@ end
 		local name = string.lower(raw):gsub("[▼▲]", ""):gsub("^%s+", ""):gsub("%s+$", "")
 		return PICK_NAME[name] or name
 	end
+	-- which of Bloxy's own topbar scripts this is, or nil. (only Bloxy's own: some GUIs have the same marks in them - the
+	-- 2021 and 2023 old GUIs launch the same model, the 2013 mobile GUI has the same Year = 2013 - and they mustn't start
+	-- a GUI again)
+	bloxyTopbar = function(code)
+		if code:find('local project = rbxmSuite.launch("rbxassetid://' .. SIG_2023, 1, true) then return "2023 (w.i.p)" end
+		if code:find(SIG_2013, 1, true) and code:find("Filtered Plastic parts updated to SmoothPlastic", 1, true) then return "2013" end
+		if #code < 300 and code:find(SIG_2014, 1, true) and not code:find("2015 EARLY HOOK", 1, true) then return "2014" end
+		return nil
+	end
 	local function checkPick(code)
-		-- (only Bloxy's own topbar scripts: some GUIs have the same marks in them - the 2021 and 2023 old GUIs launch the
-		-- same model, the 2013 mobile GUI has the same Year = 2013 - and they mustn't start a GUI again)
-		local isTopbar = code:find('local project = rbxmSuite.launch("rbxassetid://' .. SIG_2023, 1, true)
-			or (code:find(SIG_2013, 1, true) and code:find("Filtered Plastic parts updated to SmoothPlastic", 1, true))
-			or (#code < 300 and code:find(SIG_2014, 1, true) and not code:find("2015 EARLY HOOK", 1, true))
+		local isTopbar = bloxyTopbar(code)
 		if not isTopbar then return code end
 		local env = getgenv()
 		local pending = env.BP_PendingTopbar
@@ -504,6 +517,16 @@ end
 			end
 		end
 
+		-- (Addtion-Scripts) Bloxy's own topbar GUI, not swapped for one of this list's: said on screen
+		if bloxyTopbar(code) then
+			getgenv().BPGuiLoadingUntil = os.clock() + 45
+			local pickNow = tostring(getgenv().BloxyTopbarPick or "none")
+			print("[Hooks] Bloxy's own " .. bloxyTopbar(code) .. " GUI is loading (the GUI picked: " .. pickNow .. ")")
+			if type(getgenv().BPNotice) == "function" then
+				pcall(getgenv().BPNotice, "[GUI] Bloxy's own " .. bloxyTopbar(code) .. " GUI is loading (the GUI picked: "
+					.. pickNow .. ", mark: " .. tostring(getgenv().BP_PendingTopbar) .. ")")
+			end
+		end
 		return _ORIG_LS(code, name)
 	end
 
