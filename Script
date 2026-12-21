@@ -1,6 +1,7 @@
 --========================================================
 -- COMBINED BLOXY PARADOX LOADER
 -- + R15 "Old R15" / "2008 FE" animations work (R15 Old Animations.lua plays them with its own Animate)
+-- + Starts Bloxy Paradox Classic Edition by itself (from its gist) when it isn't running: no need to run Bloxy first
 -- + Execution Default = 100% Normal (No Auto-Load)
 -- + Follows Bloxy's topbar: at its "Confirm", or the saved one when Bloxy loads it by itself
 --   ("skip setup" ticked, or the topbar was confirmed before this script was run)
@@ -374,6 +375,43 @@ else warn("[Loader] R15 Old Animations.lua didn't load") end
             local fn = loadstring(startCode(pick == "R15_2008" and "2008" or "old"))
             if fn then fn() end
         end)
+    end
+end
+
+--========================================================
+-- BLOXY STARTS BY ITSELF: Bloxy no longer has to be run before this loader. When Bloxy's GUI isn't there (and Bloxy
+-- isn't already starting), Bloxy Paradox Classic Edition is run from its gist first, and this loader goes on once its
+-- GUI is up: the same order as running the two by hand. (Its script is also remembered for Rejoin Return.)
+--========================================================
+do
+    local BLOXY_URL = "https://gist.githubusercontent.com/eloredo413-hue/aa011779eb0e6abbf661af65ebc1f350/raw/cb3ba57a6ab81abe32e23ca86241dbc8106b9e79/Bloxy%2520Paradox%2520Classic%2520Edition"
+    local genv = getgenv()
+    local player = Players.LocalPlayer
+    while not player do task.wait() player = Players.LocalPlayer end
+    local pg = player:WaitForChild("PlayerGui", 30)
+    if pg and not pg:FindFirstChild("BloxyParadoxProject") and not genv.BP_BloxyStarting then
+        genv.BP_BloxyStarting = true
+        print("[Loader] Bloxy isn't running yet: starting Bloxy Paradox Classic Edition first")
+        task.spawn(function()
+            local ok, err = pcall(function()
+                local code = game:HttpGet(BLOXY_URL)
+                if writefile and type(code) == "string" and #code > 20000 then
+                    pcall(writefile, "BloxyParadoxScript.lua", code)
+                end
+                local fn, loadErr = loadstring(code, "Bloxy")
+                if not fn then error(loadErr) end
+                fn()
+            end)
+            if not ok then warn("[Loader] Bloxy didn't start: " .. tostring(err)) end
+        end)
+        local gui = pg:WaitForChild("BloxyParadoxProject", 60)
+        genv.BP_BloxyStarting = nil
+        if gui then
+            task.wait(0.5)
+            print("[Loader] Bloxy is up: the loader goes on")
+        else
+            warn("[Loader] Bloxy's GUI didn't show within 60 s: the loader goes on without waiting")
+        end
     end
 end
 
