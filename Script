@@ -469,6 +469,50 @@ do
     local player = Players.LocalPlayer
     while not player do task.wait() player = Players.LocalPlayer end
     local pg = player:WaitForChild("PlayerGui", 30)
+    -- (Addtion-Scripts) BLOXY'S TOPBAR WAITS FOR MORE GUIS. Bloxy is started here, at the top, but More guis (whose
+    -- loadstring hook swaps in its GUIs: 2017, 2019, 2021, 2024, 2015 early, 2013 mobile, 2011, 2008, 2006, 2005 ...) only
+    -- comes much further down, after the other addons. A topbar Bloxy ran before that ("skip setup": its saved one as it
+    -- starts; or a preset answering the setup quickly) went straight to Bloxy's own script: Bloxy's raw 2023 model for a
+    -- 2017 pick (the user: "it's just 2023 old"), its 2013 / 2014 for 2008, 2006 and the like, with nothing on screen
+    -- saying so. Until More guis is in, one of Bloxy's topbar scripts now waits for it (90 s at most), and then goes
+    -- through the hooks as if it had come a moment later.
+    if not genv.BP_MoreGuisReady and not genv.BP_EarlyTopbarHook then
+        local real = genv.loadstring or loadstring
+        local passing = {}
+        local function isBloxyTopbar(code)
+            if string.find(code, 'local project = rbxmSuite.launch("rbxassetid://111872120766790"', 1, true) then return true end
+            if string.find(code, "Filtered Plastic parts updated to SmoothPlastic", 1, true) then return true end -- (2013 / 2012 / 2010)
+            if #code < 300 and string.find(code, "pastebin.com/raw/", 1, true) and string.find(code, "topbar", 1, true) then return true end -- (2014 / 2015)
+            return false
+        end
+        local early
+        early = function(code, ...)
+            if type(code) == "string" then
+                if passing[code] then
+                    passing[code] = nil
+                    return real(code, ...)
+                end
+                if not genv.BP_MoreGuisReady and isBloxyTopbar(code) then
+                    print("[Loader] Bloxy's topbar came before More guis: it waits for it")
+                    local since = os.clock()
+                    while not genv.BP_MoreGuisReady and os.clock() - since < 90 do task.wait(0.1) end
+                    local top = genv.loadstring
+                    if genv.BP_MoreGuisReady and type(top) == "function" and top ~= early then
+                        passing[code] = true
+                        local results = table.pack(pcall(top, code, ...))
+                        passing[code] = nil
+                        if results[1] then return table.unpack(results, 2, results.n) end
+                        warn("[Loader] Bloxy's topbar through More guis failed: " .. tostring(results[2]))
+                    else
+                        warn("[Loader] More guis didn't come within 90 s: Bloxy's own topbar loads")
+                    end
+                end
+            end
+            return real(code, ...)
+        end
+        genv.BP_EarlyTopbarHook = early
+        pcall(function() genv.loadstring = early end)
+    end
     if pg and not pg:FindFirstChild("BloxyParadoxProject") and not genv.BP_BloxyStarting then
         genv.BP_BloxyStarting = true
         -- the game's own sky, before Bloxy can put its saved 2008 sky up (Hammer stuff 1 puts this one back when a
@@ -1335,6 +1379,8 @@ do
         warn("[Loader] More guis (repo copy) couldn't be downloaded: using the gist (no 2011)")
         loadUrl(URL_MORE_GUIS_GIST, "More guis (gist)", patchMoreGuis)
     end
+    -- (a topbar Bloxy ran before this is let through now: see BLOXY'S TOPBAR WAITS FOR MORE GUIS)
+    getgenv().BP_MoreGuisReady = true
 end
 -- (the Old R15 / 2008 FE animation swap, on top of More guis' loadstring: see R15 OLD ANIMATIONS above)
 if getgenv().BP_R15WrapLoadstring then pcall(getgenv().BP_R15WrapLoadstring) end
