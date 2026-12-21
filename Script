@@ -105,12 +105,12 @@ do
         if not ok then holder.Parent = Players.LocalPlayer:WaitForChild("PlayerGui") end
         return list
     end
-    local function show(text)
+    local function show(text, colour)
         local l = box()
         local label = Instance.new("TextLabel")
         label.AutomaticSize = Enum.AutomaticSize.Y
         label.Size = UDim2.new(1, 0, 0, 20)
-        label.BackgroundColor3 = Color3.fromRGB(120, 20, 20)
+        label.BackgroundColor3 = colour or Color3.fromRGB(120, 20, 20)
         label.BackgroundTransparency = 0.15
         label.BorderSizePixel = 0
         label.TextColor3 = Color3.new(1, 1, 1)
@@ -120,7 +120,7 @@ do
         label.TextXAlignment = Enum.TextXAlignment.Left
         label.Text = "  " .. string.sub(text, 1, 220)
         label.Parent = l
-        task.delay(12, function() pcall(function() label:Destroy() end) end)
+        task.delay(colour and 20 or 12, function() pcall(function() label:Destroy() end) end)
     end
     env.BPErrorBoxConn = LogService.MessageOut:Connect(function(message, kind)
         if env.BP_NoErrorBox or shown >= 8 then return end
@@ -131,11 +131,22 @@ do
         end
         -- (the setup's < > going on without them is a notice, not a failure)
         if string.find(message, "[Setup Back/Forward]", 1, true) then hit = false end
+        -- (while a GUI is starting, any script error shows: a GUI's own modules fail with messages of their own)
+        local guiStarting = os.clock() < (tonumber(env.BPGuiLoadingUntil) or 0)
+        if guiStarting and kind == Enum.MessageType.MessageError then hit = true end
         if not hit or os.clock() - lastAt < 2 then return end
         lastAt = os.clock()
         shown = shown + 1
         task.defer(function() pcall(show, message) end)
     end)
+    -- (Addtion-Scripts) which GUI is loading, in a grey box (More guis says it when it swaps in one of its GUIs, or when
+    -- Bloxy's own one runs): a screenshot then shows whether the GUI picked is the one that started
+    local notices = 0
+    env.BPNotice = function(text)
+        if env.BP_NoErrorBox or notices >= 6 then return end
+        notices = notices + 1
+        task.defer(function() pcall(show, tostring(text), Color3.fromRGB(60, 60, 60)) end)
+    end
 end
 
 --========================================================
@@ -283,7 +294,8 @@ do
     env.BPNewGuisConns = {}
     env.BPNewGuis = type(env.BPNewGuis) == "table" and env.BPNewGuis or setmetatable({}, { __mode = "k" })
     local function note(child)
-        if child:IsA("ScreenGui") then env.BPNewGuis[child] = true end
+        -- (the error / notice box stays on top of the loading screen: it is what a screenshot needs to show)
+        if child:IsA("ScreenGui") and child.Name ~= "BPErrorBox" then env.BPNewGuis[child] = true end
     end
     local function watch(holder)
         pcall(function()
