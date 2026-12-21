@@ -257,6 +257,34 @@ end
 		return fixed
 	end
 
+	-- (Addtion-Scripts) Bloxy's own 2010, 2012 and 2013 GUIs also change the lighting: ShadowMap, no shadows, brightness 2,
+	-- ambient 100, and they delete every ColorCorrection in Lighting. That is the harsh, high contrast look after picking
+	-- one of them. The GUI pick keeps the game's lighting (or the mod's lighting options) instead; only that block is cut,
+	-- the rest of the script (health bar, plastic to smooth plastic ...) runs as before.
+	-- getgenv().BP_KeepBloxyGuiLighting = true keeps Bloxy's lighting.
+	local LIGHT_START = "-- 1. Apply Base Lighting Properties"
+	local LIGHT_END = "colorCorrection.Parent = Lighting"
+	local lightSaid = false
+	local function noGuiLighting(body)
+		if getgenv().BP_KeepBloxyGuiLighting == true then return body end
+		local changed = false
+		local from = 1
+		while true do
+			local s = body:find(LIGHT_START, from, true)
+			if not s then break end
+			local _, e = body:find(LIGHT_END, s, true)
+			if not e then break end
+			body = body:sub(1, s - 1) .. "-- (Addtion-Scripts) Bloxy's GUI lighting left out" .. body:sub(e + 1)
+			changed = true
+			from = s + 1
+		end
+		if changed and not lightSaid then
+			lightSaid = true
+			print("[Hooks] Bloxy's GUI lighting (ShadowMap, high contrast) left out; the game's lighting stays")
+		end
+		return body
+	end
+
 	local heldSaid = false
 	local function patched(code, name)
 		if type(code) ~= "string" then
@@ -275,6 +303,7 @@ end
 		end
 		code = ownLegacy(code)
 		code = realReset2008(code)
+		code = noGuiLighting(code)
 
 		local pending = getgenv().BP_PendingTopbar
 		local variant = getgenv().BP_2023Variant
