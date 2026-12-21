@@ -4755,6 +4755,30 @@ do
 		fastMode = mode == "Fast" or (mode ~= "Quality" and not meshMode and UserInputService.TouchEnabled
 			and not UserInputService.KeyboardEnabled)
 		stats.detail = fastMode and "Fast" or "Quality"
+		-- (Addtion-Scripts) "Fast" is for slower devices: every speed-up there is, on top of the fewer, bigger
+		-- pieces - the map's shadows rebuild less often as the sun moves, fewer moving things and avatars get
+		-- shadows (and only closer by), fewer things get shadows drawn on them, fewer resting parts are checked
+		-- each frame, and the work per frame follows the frame rate (see step). "Quality" is left as it is.
+		Render.fastSettings = Render.fastSettings or {
+			LightUpdateAngle = {1.5, max},
+			MaxMovingShadows = {60, min},
+			DynamicDistance = {180, min},
+			MaxCharacters = {4, min},
+			MaxCharacterReceivers = {1, min},
+			MaxLooseReceivers = {8, min},
+			ReceiverDistance = {70, min},
+			PollPerFrame = {120, min},
+		}
+		Render.normalSettings = Render.normalSettings or {}
+		for key, rule in pairs(Render.fastSettings) do
+			if Render.normalSettings[key] == nil then
+				Render.normalSettings[key] = CONFIG[key]
+			end
+			local normal = Render.normalSettings[key]
+			if type(normal) == "number" then
+				CONFIG[key] = fastMode and rule[2](normal, rule[1]) or normal
+			end
+		end
 	end
 
 	-- Baking (see API.Bake / API.ExportObj): the map's still shadows as they are drawn now.
@@ -8762,49 +8786,60 @@ do
 		box.AnchorPoint = Vector2.new(1, 1)
 		box.Position = AWAY
 		box.Size = UDim2.fromOffset(260, 112)
-		box.BackgroundColor3 = Color3.fromRGB(28, 30, 33)
-		box.BackgroundTransparency = 0.15
+		-- (Bloxy Paradox's own look, as its hammer panel and Saved Settings: light grey, half see-through,
+		-- a white outline, square corners, white Arial bold; the bar and the Hide button are Bloxy's buttons)
+		local BOLD = Font.new("rbxasset://fonts/families/Arial.json", Enum.FontWeight.Bold, Enum.FontStyle.Normal)
+		local function stroke(obj, color, thickness)
+			local st = Instance.new("UIStroke")
+			st.Color = color
+			st.Thickness = thickness
+			st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+			st.LineJoinMode = Enum.LineJoinMode.Miter
+			st.Parent = obj
+		end
+		box.BackgroundColor3 = Color3.fromRGB(220, 220, 220)
+		box.BackgroundTransparency = 0.5
 		box.BorderSizePixel = 0
 		box.Parent = gui
-		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(0, 10)
-		corner.Parent = box
-		local white, grey = Color3.new(1, 1, 1), Color3.fromRGB(190, 192, 196)
-		counter.title = text(box, "Title", 9, 15, Enum.Font.GothamBold, white)
-		counter.title.Text = "Stencil Shadows"
-		counter.line = text(box, "Text", 29, 13, Enum.Font.Gotham, white)
-		counter.detail = text(box, "Detail", 46, 11, Enum.Font.Gotham, grey)
+		stroke(box, Color3.new(1, 1, 1), 1.5)
+		local white = Color3.new(1, 1, 1)
+		counter.title = text(box, "Title", 9, 16, Enum.Font.ArialBold, white)
+		counter.title.Text = "stencil shadows"
+		counter.line = text(box, "Text", 30, 14, Enum.Font.ArialBold, white)
+		counter.detail = text(box, "Detail", 47, 12, Enum.Font.ArialBold, Color3.fromRGB(245, 245, 245))
+		for _, l in ipairs({counter.title, counter.line, counter.detail}) do
+			pcall(function() l.FontFace = BOLD end)
+		end
 		local track = Instance.new("Frame")
 		track.Name = "Track"
-		track.Position = UDim2.fromOffset(12, 65)
-		track.Size = UDim2.new(1, -24, 0, 4)
-		track.BackgroundColor3 = Color3.new(1, 1, 1)
-		track.BackgroundTransparency = 0.82
+		track.Position = UDim2.fromOffset(12, 66)
+		track.Size = UDim2.new(1, -24, 0, 6)
+		track.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+		track.BackgroundTransparency = 0
 		track.BorderSizePixel = 0
 		track.Parent = box
+		stroke(track, Color3.fromRGB(160, 160, 160), 1)
 		local bar = Instance.new("Frame")
 		bar.Name = "Bar"
 		bar.Size = UDim2.fromScale(0, 1)
-		bar.BackgroundColor3 = Color3.fromRGB(255, 214, 89)
+		bar.BackgroundColor3 = Color3.fromRGB(30, 140, 30)
 		bar.BorderSizePixel = 0
 		bar.Parent = track
 		counter.bar = bar
 		local hide = Instance.new("TextButton")
 		hide.Name = "Hide"
-		hide.Position = UDim2.fromOffset(12, 77)
-		hide.Size = UDim2.new(1, -24, 0, 26)
-		hide.BackgroundColor3 = Color3.fromRGB(64, 67, 72)
-		hide.BackgroundTransparency = 0.1
+		hide.Position = UDim2.fromOffset(12, 80)
+		hide.Size = UDim2.new(1, -24, 0, 24)
+		hide.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
 		hide.BorderSizePixel = 0
 		hide.AutoButtonColor = true
-		hide.Font = Enum.Font.GothamMedium
-		hide.TextSize = 13
+		hide.Font = Enum.Font.ArialBold
+		pcall(function() hide.FontFace = BOLD end)
+		hide.TextSize = 12
 		hide.TextColor3 = white
-		hide.Text = "Hide"
+		hide.Text = "hide"
 		hide.Parent = box
-		local hc = Instance.new("UICorner")
-		hc.CornerRadius = UDim.new(0, 6)
-		hc.Parent = hide
+		stroke(hide, Color3.fromRGB(160, 160, 160), 1.2)
 		hide.Activated:Connect(function()
 			-- hidden for the rest of this load (the "Loading complete" notice still comes)
 			counter.dismissed = true
@@ -8840,7 +8875,7 @@ do
 			return
 		end
 		local pct = math.clamp(math.floor(share * 100), 0, 99)
-		c.line.Text = string.format("Loading shadows... %d%%", pct)
+		c.line.Text = string.format("loading shadows... %d%%", pct)
 		c.detail.Text = done and string.format("%s of %s parts", commas(done), commas(total))
 			or "Reading the map"
 		c.bar.Size = UDim2.fromScale(math.clamp(share, 0, 1), 1)
@@ -9378,7 +9413,7 @@ do
 		-- can never be built mustn't keep the big budget on)
 		local since = now - (stats.loadStart or now)
 		local firstLoad = not stats.loaded and (since < 120 or (since < 900 and now - stats.lastBuildAt < 5))
-		RaySample.budget = warm and 40 or (firstLoad and 10 or 3)
+		RaySample.budget = warm and 40 or (firstLoad and (fastMode and 6 or 10) or (fastMode and 2 or 3))
 		local frameBudget = touchOnly and CONFIG.MobileFrameBudget or CONFIG.FrameBudget
 		local loadBudget = touchOnly and CONFIG.MobileLoadingBudget or CONFIG.LoadingBudget
 		local budget = frameBudget
@@ -9390,13 +9425,37 @@ do
 			smooth += (min(dt, 0.25) - smooth) * 0.25
 			stats.loadDt = smooth
 			local b = stats.loadBudget or loadBudget
-			if smooth < (touchOnly and 1 / 27 or 1 / 48) then
+			if fastMode then
+				-- (Addtion-Scripts, fast mode: a slower device) loading never makes the game drop frames:
+				-- it starts at the normal budget, grows slowly only while the game runs at full speed, and
+				-- drops back at once when a frame comes late
+				b = stats.loadBudget or frameBudget
+				if smooth < (touchOnly and 1 / 29 or 1 / 55) then
+					b = min(b + 0.25, loadBudget * 1.5)
+				elseif smooth > (touchOnly and 1 / 26 or 1 / 45) then
+					b = max(b - 3, frameBudget * 0.6)
+				end
+			elseif smooth < (touchOnly and 1 / 27 or 1 / 48) then
 				b = min(b + 0.5, loadBudget * 2)
 			elseif smooth > (touchOnly and 1 / 21 or 1 / 36) then
 				b = max(b - 1.5, frameBudget)
 			end
 			stats.loadBudget = b
-			budget = max(b, frameBudget)
+			budget = fastMode and b or max(b, frameBudget)
+		elseif fastMode then
+			-- (Addtion-Scripts, fast mode) after loading too, the work per frame follows the frame rate: a
+			-- device that falls behind does less each frame (down to half), one that keeps up a little more
+			local smooth = stats.runDt or dt
+			smooth += (min(dt, 0.25) - smooth) * 0.1
+			stats.runDt = smooth
+			local scale = stats.runScale or 1
+			if smooth > (touchOnly and 1 / 26 or 1 / 45) then
+				scale = max(0.5, scale - 0.05)
+			elseif smooth < (touchOnly and 1 / 29 or 1 / 55) then
+				scale = min(1.2, scale + 0.01)
+			end
+			stats.runScale = scale
+			budget = frameBudget * scale
 		end
 		budget = budgetMs or budget
 		-- a light that moves while the map's shadows are still being rebuilt waits for them (unless
