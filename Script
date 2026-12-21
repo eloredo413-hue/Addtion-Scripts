@@ -1059,8 +1059,11 @@ local URL_FF_HOOK_GIST      = "https://gist.githubusercontent.com/eloredo413-hue
 -- with the setup's < > (and the presets, and "skip setup") the picks load after the last question, so the original
 -- 2010 GUI came up (the user). patch2010Hook takes that condition out: Bloxy's 2010 GUI code is always swapped.
 local URL_2010_HOOK = "https://gist.githubusercontent.com/eloredo413-hue/f156101652b68d2fdcbbeae4dc0481d6/raw/028c65e676eda5d90f9c3a0595347b102df2a0b9/2010%2520hook"
+-- (Bloxy's 2023 topbar script has the same line in it, TopBarApp.TopBarApp.Enabled = false: without the setup-only
+-- condition, Bloxy's own 2023 (w.i.p) was swapped for the 2010 GUI. Bloxy's 2023 script is left out.)
 local function patch2010Hook(src)
-    local patched, n = string.gsub(src, "if%s+wizardActive%s+and%s+type%(code%)", "if type(code)")
+    local patched, n = string.gsub(src, "if%s+wizardActive%s+and%s+type%(code%)",
+        "if not (type(code) == \"string\" and string.find(code, \"111872120766790\", 1, true)) and type(code)")
     if n == 0 then warn("[Loader] 2010 hook: its setup-only condition wasn't found, so it is left as it is") end
     return patched
 end
@@ -4246,6 +4249,7 @@ end
         do
             local pick = (listText and cleanListText(listText)) or getgenv().BP_PendingTopbar
             getgenv().BloxyTopbarPick = pick and tostring(pick) or nil
+            getgenv().BPTopbarConfirmAt = os.clock() -- (More guis checks its GUI came, 8 s after this: see ensureLater)
             print("[BP topbar] confirm: the list says " .. tostring(listText) .. ", mark " .. tostring(getgenv().BP_PendingTopbar)
                 .. ", 2023 variant " .. tostring(getgenv().BP_2023Variant))
             -- kept for "skip setup" (see THE TOPBAR PICKED IN MORE GUIS at the top)
