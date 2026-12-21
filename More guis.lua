@@ -83,8 +83,10 @@ do
 		return src
 	end
 
+	local fetchStartedAt -- (below: the table is made with the hook's other state)
 	local function fetchURL(url, label)
 		print("[" .. label .. "] Fetching...")
+		if type(fetchStartedAt) == "table" then fetchStartedAt[label] = os.clock() end
 		if label ~= "2014 fix" then print("[BP topbar] the " .. label .. " GUI loads in place of Bloxy's: downloading it") end
 		local tries = { url, url }
 		local gist = GIST_FALLBACKS[label]
@@ -302,6 +304,10 @@ end
 	-- * a mark that is the GUI confirmed, with Bloxy running another year's script (its own pick was the one from before),
 	--   still loads the GUI confirmed.
 	local bloxyTopbar -- (below)
+	-- (Addtion-Scripts) THE GUI PICKED, LOADED BY ITSELF: see BP_MoreGuisDirect below. A topbar script of Bloxy's coming
+	-- after that (late) isn't loaded over it until then.
+	local swallowUntil = 0
+	fetchStartedAt = {} -- a GUI's label -> when its download last started
 	-- (Addtion-Scripts) Bloxy's own whole script: its topbar GUIs are written inside it, so it has all their marks in it.
 	-- It goes straight through, never taken for one of its topbars (that swapped Bloxy itself for a GUI, or held it back).
 	local function isBloxyMain(code)
@@ -369,6 +375,11 @@ end
 	local function patched(code, name)
 		if type(code) ~= "string" or isBloxyMain(code) then
 			return _ORIG_LS(code, name)
+		end
+		if os.clock() < swallowUntil and bloxyTopbar(code) then
+			print("[BP topbar] Bloxy's " .. tostring(bloxyTopbar(code)) .. " topbar script came after the GUI picked was loaded "
+				.. "by itself: it isn't loaded over it")
+			return function() end
 		end
 		-- (Addtion-Scripts) With the setup's < > on (Setup Back Forward.lua), nothing loads until the last question:
 		-- one of Bloxy's own picks (a topbar GUI, safe chat ...) run before then is held, and it loads at the end from
@@ -544,6 +555,51 @@ end
 		end
 		return _ORIG_LS(code, name)
 	end
+
+	-- (Addtion-Scripts) THE GUI PICKED, LOADED BY ITSELF. These GUIs load in place of one of Bloxy's topbar scripts, so
+	-- they only came when Bloxy really ran that script after the pick. On the user's phone it didn't (2017: nothing
+	-- loaded, the plain topbar stayed), and nothing showed why. A pick in the list now also checks, once the setup is
+	-- done (or its confirm pressed), that its GUI started downloading; if not, it is loaded here, by itself.
+	local DIRECT = {
+		["2024"] = { URL_2024, "2024" }, ["2021"] = { URL_2021, "2021" }, ["2019"] = { URL_2019, "2019" },
+		["2017"] = { URL_2017, "2017" }, ["2015early"] = { URL_2015EARLY, "2015 early" },
+		["2013mobile"] = { URL_2013MOB, "2013 mobile" }, ["2011"] = { URL_2011, "2011" }, ["2008"] = { URL_2008, "2008" },
+		["2006"] = { URL_2006, "2006", greener2006 }, ["2005"] = { URL_2005, "2005" }, ["1989"] = { URL_1989, "1989" },
+		["1988"] = { URL_1988, "1988" },
+	}
+	getgenv().BP_MoreGuisDirect = {
+		-- the GUI picked in the list, in this hook's names ("2015early" ...)
+		picked = function() return pickedInList() end,
+		-- this pick's GUI started downloading at or after since
+		fetchedSince = function(pick, since)
+			local d = DIRECT[pick]
+			return d ~= nil and (fetchStartedAt[d[2]] or -math.huge) >= since
+		end,
+		load = function(pick)
+			local d = DIRECT[pick]
+			if not d then return false end
+			local src = fetchURL(d[1], d[2])
+			if not src then return false end
+			if d[3] then
+				local ok, fixed = pcall(d[3], src)
+				if ok and type(fixed) == "string" then src = fixed end
+			end
+			local fn, err = _ORIG_LS(src, d[2])
+			if type(fn) ~= "function" then
+				warn("[More guis] the " .. d[2] .. " GUI couldn't be started: " .. tostring(err))
+				return false
+			end
+			swallowUntil = os.clock() + 30
+			getgenv().BP_PendingTopbar = nil
+			getgenv().BP_2023Variant = nil
+			print("[BP topbar] the " .. d[2] .. " GUI starts by itself")
+			task.spawn(function()
+				local ok, runErr = pcall(fn)
+				if not ok then warn("[More guis] the " .. d[2] .. " GUI stopped with an error: " .. tostring(runErr)) end
+			end)
+			return true
+		end,
+	}
 
 	pcall(function() getgenv().loadstring = patched end)
 	pcall(function() _G.loadstring = patched end)
@@ -731,6 +787,50 @@ task.spawn(function()
 	-- (Addtion-Scripts) each step of a topbar pick, in Roblox's developer console (/console in the chat, search "BP topbar")
 	local function trace(text) print("[BP topbar] " .. text) end
 	getgenv().BPTopbarTrace = trace
+	-- (Addtion-Scripts) a pick in the list: once the setup is done (with its < >) or its confirm pressed, its GUI must have
+	-- started downloading within 8 s (Bloxy ran its topbar script and the GUI was swapped in for it). If not, it is
+	-- loaded by itself (BP_MoreGuisDirect). The newest pick only; and only while the list still shows it at the confirm.
+	local ensureTurn = nil
+	local function ensureLater(pick)
+		local turn = {}
+		ensureTurn = turn
+		local pickedAt = os.clock()
+		local function check()
+			task.wait(8)
+			if ensureTurn ~= turn then return end
+			local direct = getgenv().BP_MoreGuisDirect
+			if type(direct) ~= "table" then return end
+			local now = direct.picked()
+			if now ~= pick then
+				trace("the " .. pick .. " pick isn't the GUI confirmed any more (" .. tostring(now) .. "): nothing more for it")
+				return
+			end
+			if direct.fetchedSince(pick, pickedAt) then
+				trace("the " .. pick .. " GUI came in place of Bloxy's topbar, as it should")
+				return
+			end
+			trace("Bloxy's topbar script never came for the " .. pick .. " pick: its GUI is loaded by itself")
+			direct.load(pick)
+		end
+		local wizard = getgenv().BPWizard
+		if type(wizard) == "table" and type(wizard.later) == "function"
+			and wizard.later("More guis: the GUI picked", function() task.spawn(check) end) then
+			return
+		end
+		-- (no setup < >: once its confirm is pressed)
+		task.spawn(function()
+			local deadline = os.clock() + 180
+			while os.clock() < deadline do
+				if ensureTurn ~= turn then return end
+				local at = getgenv().BPTopbarConfirmAt
+				if type(at) == "number" and at >= pickedAt then
+					check()
+					return
+				end
+				task.wait(0.25)
+			end
+		end)
+	end
 	-- Bloxy's pick (its currentSelectionId) as one of its year handlers holds it: the handler's only text upvalue
 	local function selectionOf(fn)
 		if type(fn) ~= "function" or not getUps then return nil end
@@ -857,6 +957,7 @@ task.spawn(function()
 						end
 						task.defer(again)
 						task.delay(0.15, again)
+						ensureLater(pick)
 					end
 
 					-- STEP 1: Split 2023
@@ -1085,6 +1186,7 @@ task.spawn(function()
 								fireOriginal(btn2014)
 								getgenv().Force2008BubbleChat = false
 								getgenv().BP_PendingTopbar = "2015early"
+								ensureLater("2015early")
 								getgenv().BP_2023Variant = nil
 								print("[2015 early] Selected — will load on confirm.")
 								updateToggle(frame, "2015 early")
@@ -1115,6 +1217,7 @@ task.spawn(function()
 								fireOriginal(anchor)
 								getgenv().Force2008BubbleChat = true
 								getgenv().BP_PendingTopbar = "2013mobile"
+								ensureLater("2013mobile")
 								getgenv().BP_2023Variant = nil
 								print("[2013 mobile] Selected — will load mobile GUI on confirm.")
 								updateToggle(frame, "2013 mobile")
@@ -1147,6 +1250,7 @@ task.spawn(function()
 								fireOriginal(btn2013)
 								getgenv().Force2008BubbleChat = false
 								getgenv().BP_PendingTopbar = "2011"
+								ensureLater("2011")
 								getgenv().BP_2023Variant = nil
 								print("[2011] Selected — will load on confirm.")
 								updateToggle(frame, "2011")
@@ -1179,6 +1283,7 @@ task.spawn(function()
 								fireOriginal(btn2013)
 								getgenv().Force2008BubbleChat = false
 								getgenv().BP_PendingTopbar = "2008"
+								ensureLater("2008")
 								getgenv().BP_2023Variant = nil
 								print("[2008] Selected — will load on confirm.")
 								updateToggle(frame, "2008")
@@ -1210,6 +1315,7 @@ task.spawn(function()
 								fireOriginal(btn2013)
 								getgenv().Force2008BubbleChat = false
 								getgenv().BP_PendingTopbar = "2006"
+								ensureLater("2006")
 								getgenv().BP_2023Variant = nil
 								print("[2006] Selected — will load on confirm.")
 								updateToggle(frame, "2006")
@@ -1253,6 +1359,7 @@ task.spawn(function()
 							fireOriginal(btn2013)
 							getgenv().Force2008BubbleChat = false
 							getgenv().BP_PendingTopbar = "1989"
+							ensureLater("1989")
 							getgenv().BP_2023Variant = nil
 							print("[1989] Selected — will load on confirm.")
 							updateToggle(frame, "1989")
@@ -1292,6 +1399,7 @@ task.spawn(function()
 							fireOriginal(btn2013)
 							getgenv().Force2008BubbleChat = false
 							getgenv().BP_PendingTopbar = "1988"
+							ensureLater("1988")
 							getgenv().BP_2023Variant = nil
 							print("[1988] Selected — will load on confirm.")
 							updateToggle(frame, "1988")
@@ -1320,6 +1428,7 @@ task.spawn(function()
 								fireOriginal(btn2013)
 								getgenv().Force2008BubbleChat = false
 								getgenv().BP_PendingTopbar = "2005"
+								ensureLater("2005")
 								getgenv().BP_2023Variant = nil
 								print("[2005] Selected — will load on confirm.")
 								updateToggle(frame, "2005")

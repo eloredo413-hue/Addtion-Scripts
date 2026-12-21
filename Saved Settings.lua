@@ -1609,18 +1609,20 @@ for _, preset in ipairs(PRESETS) do
 		end
 	end
 end
--- Bloxy's own ids for its own years (More guis' added ones are kept in the topbar pick file instead)
+-- (Addtion-Scripts) Bloxy's own ids, as its topbar list has them (its source: { text = "2023(w.i.p)", id = "2023" } ...).
+-- "2017", "2019", "2024" and "2023_WIP" were written before: no year of Bloxy's has them, so with "skip setup" Bloxy
+-- loaded nothing at the next start.
 local BLOXY_TOPBAR_IDS = {
-	["2024"] = "2024", ["2024(fflags)"] = "2023_FFlags", ["2023(w.i.p)"] = "2023_WIP", ["2019"] = "2019", ["2017"] = "2017",
-	["2016(no chat)"] = "2016_Adv", ["2016"] = "2016_Simp", ["2015"] = "2015", ["2014"] = "2014",
-	["2013 mobile"] = "2013mobile", ["2013"] = "2013", ["2012"] = "2012", ["2010"] = "2010",
+	["2023(w.i.p)"] = "2023", ["2016(no chat)"] = "2016_Adv", ["2016"] = "2016_Simp", ["2015"] = "2015", ["2014"] = "2014",
+	["2013"] = "2013", ["2012"] = "2012", ["2010"] = "2010",
 }
 
 -- The year Bloxy itself saves when one of More guis' GUIs is picked (More guis presses that year's button for it, then
 -- swaps the GUI in). A preset writes it too: left alone, the config kept whatever year was in it before, and the
 -- loader then gave 2008, 2006 and the like that year's loading screen, purchase prompt and bubbles.
 local MORE_GUIS_BLOXY_IDS = { ["2011"] = "2013", ["2008"] = "2013", ["2006"] = "2013", ["2005"] = "2013",
-	["1989"] = "2013", ["1988"] = "2013", ["2015 early"] = "2014" }
+	["1989"] = "2013", ["1988"] = "2013", ["2015 early"] = "2014", ["2013 mobile"] = "2013", ["2024"] = "2023",
+	["2023 new"] = "2023", ["2023 old"] = "2023", ["2021"] = "2023", ["2019"] = "2023", ["2017"] = "2023" }
 
 local function findPreset(name)
 	for _, preset in ipairs(PRESETS) do
