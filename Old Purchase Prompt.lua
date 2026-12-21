@@ -425,8 +425,11 @@ local function isModernPrompt(inst)
 	if DIALOG_NAMES[inst.Name] then return false end -- (the old prompt's own dialog, before it is brought here)
 	if string.find(string.lower(inst.Name), "purchase", 1, true) == nil then return false end
 	if inst:IsA("LayerCollector") then return true end
-	-- (newer clients: the prompt can be a frame in RobloxGui instead of a ScreenGui of its own)
-	return inst:IsA("GuiObject") and inst.Parent ~= nil and inst.Parent.Name == "RobloxGui"
+	-- (newer clients: the prompt can be a frame in RobloxGui instead of a ScreenGui of its own, or a frame in a folder)
+	if not inst:IsA("GuiObject") or inst.Parent == nil then return false end
+	if inst.Parent.Name == "RobloxGui" or inst.Parent:IsA("Folder") then return true end
+	-- (the top frame named "purchase" in a ScreenGui that isn't: e.g. a prompt frame in a shared overlay)
+	return inst.Parent:IsA("LayerCollector") and string.find(string.lower(inst.Parent.Name), "purchase", 1, true) == nil
 end
 
 -- shown / hidden: a ScreenGui's Enabled, a frame's Visible
@@ -444,8 +447,29 @@ local function nativeContainers()
 	local list = { CoreGui }
 	local holder = guiHolder()
 	if holder ~= CoreGui then table.insert(list, holder) end
-	local robloxGui = CoreGui:FindFirstChild("RobloxGui")
-	if robloxGui then table.insert(list, robloxGui) end
+	return list
+end
+
+-- (Addtion-Scripts) Roblox's purchase prompt wherever it is: only the top-level children of CoreGui and RobloxGui were
+-- looked at, and on newer clients the prompt sits deeper (in a folder, or in another app's ScreenGui), so it showed
+-- next to the old one. Every one named "purchase" is found, outermost only.
+local function modernPrompts()
+	local list = {}
+	for _, container in ipairs(nativeContainers()) do
+		pcall(function()
+			for _, d in ipairs(container:GetDescendants()) do
+				if isModernPrompt(d) then
+					local outer = true
+					local a = d.Parent
+					while a and a ~= container do
+						if isModernPrompt(a) then outer = false break end
+						a = a.Parent
+					end
+					if outer then table.insert(list, d) end
+				end
+			end
+		end)
+	end
 	return list
 end
 
@@ -466,12 +490,13 @@ end
 
 local function hideAllNative()
 	nativeShown = false
+	for _, inst in ipairs(modernPrompts()) do hideNative(inst) end
 	for _, container in ipairs(nativeContainers()) do
 		pcall(function()
-			for _, child in ipairs(container:GetChildren()) do hideNative(child) end
-			table.insert(nativeConns, container.ChildAdded:Connect(function(child)
+			table.insert(nativeConns, container.DescendantAdded:Connect(function(child)
+				if not string.find(string.lower(child.Name), "purchase", 1, true) then return end
 				task.defer(function()
-					if running and not nativeShown then hideNative(child) end
+					if running and not nativeShown and child.Parent then hideNative(child) end
 				end)
 			end))
 		end)
@@ -493,27 +518,16 @@ local function showNative(reason)
 	nativeShown = true
 	watchdog = nil
 	releaseNative()
-	for _, container in ipairs(nativeContainers()) do
-		pcall(function()
-			for _, child in ipairs(container:GetChildren()) do
-				if isModernPrompt(child) then setNativeOn(child, true) end
-			end
-		end)
-	end
+	for _, inst in ipairs(modernPrompts()) do setNativeOn(inst, true) end
 	if reason then say(reason) end
 end
 
 local function nativeHasPrompt()
-	for _, container in ipairs(nativeContainers()) do
+	for _, child in ipairs(modernPrompts()) do
 		local found = false
 		pcall(function()
-			for _, child in ipairs(container:GetChildren()) do
-				if isModernPrompt(child) then
-					for _, d in ipairs(child:GetDescendants()) do
-						if d:IsA("GuiButton") then found = true break end
-					end
-				end
-				if found then break end
+			for _, d in ipairs(child:GetDescendants()) do
+				if d:IsA("GuiButton") then found = true break end
 			end
 		end)
 		if found then return true end
@@ -524,10 +538,10 @@ end
 -- presses Roblox's own Cancel (with the executor's firesignal / getconnections)
 local function pressNativeCancel()
 	local pressed = false
-	for _, container in ipairs(nativeContainers()) do
+	for _, child in ipairs(modernPrompts()) do
 		pcall(function()
-			for _, child in ipairs(container:GetChildren()) do
-				if isModernPrompt(child) then
+			do
+				do
 					for _, d in ipairs(child:GetDescendants()) do
 						if d:IsA("GuiButton") then
 							local label = string.lower(d.Name .. " " .. (d:IsA("TextButton") and d.Text or ""))
