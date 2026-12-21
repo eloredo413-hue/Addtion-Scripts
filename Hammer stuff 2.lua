@@ -5678,7 +5678,7 @@ task.spawn(function()
 				FollowGameShadows  = state.isStencilFollowGameEnabled == true,
 				LoadingMessage     = state.isStencilLoadingEnabled == true,
 				LoadingCounter     = state.isStencilLoadingEnabled == true,
-				Performance        = state.isStencilFastEnabled and "Fast" or "Auto",
+				Performance        = state.isStencilFastEnabled and "Fast" or "Quality", -- (unticked: normal everywhere)
 				ShowDiagnostics    = state.isStencilDiagnosticsEnabled == true,
 			}
 		end
@@ -6191,7 +6191,7 @@ task.spawn(function()
 				keepOnUnselect = true,
 				onEnable      = actions.stencilSettingChanged,
 				onDisable     = actions.stencilSettingChanged,
-				helpText      = "Fewer, bigger shadow pieces (a ball's dark side in one piece, fewer sides on round shadows, no shadows on balls) for a faster game. Unticked: fast only on phones drawing with parts."
+				helpText      = "For slower devices: every speed-up. Fewer, bigger shadow pieces, fewer moving things and players with shadows, shadows rebuild less often as the sun moves, and loading slows down instead of dropping frames. Unticked: normal."
 			},
 			{
 				containerName = "StencilDiagnosticsContainer",
