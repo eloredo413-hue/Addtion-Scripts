@@ -653,11 +653,17 @@ task.spawn(function()
 
 	-- Sets the dropdown's label, and keeps it for a moment in case the
 	-- main script's own click handler rewrites it right after.
+	-- (Addtion-Scripts) the newest label wins: 2017 / 2019 / 2021 / 2024 press "2023 old" first, and its label kept being put
+	-- back for 0.6 s next to theirs, so the list could end up saying "2023 old" at the Confirm
+	local toggleTurn = setmetatable({}, { __mode = "k" })
 	local function updateToggle(frame, text)
 		local wanted = text .. "  ▼"
+		local turn = (toggleTurn[frame] or 0) + 1
+		toggleTurn[frame] = turn
 		task.spawn(function()
 			local deadline = os.clock() + 0.6
 			repeat
+				if toggleTurn[frame] ~= turn then return end
 				local toggle = findToggle(frame)
 				if toggle then
 					noTranslate(toggle)
@@ -763,6 +769,32 @@ task.spawn(function()
 
 					task.wait(0.1)
 
+					-- (Addtion-Scripts) Bloxy's own 2023 handler: 2017 / 2019 / 2021 / 2024 call it straight away. They pressed the
+					-- "2023 old" button for it, whose own handler marks "2023 old"; where that press came a moment late (the
+					-- executor's firesignal), it came after theirs, and the 2023 old GUI loaded for a 2017 pick (the user's video)
+					local bloxy2023Handler = nil
+					local function pressBloxy2023(fallbackBtn)
+						if bloxy2023Handler then
+							pcall(bloxy2023Handler)
+						elseif fallbackBtn then
+							fireOriginal(fallbackBtn)
+						end
+					end
+					-- the pick, marked now and again a moment later (after anything the press set late)
+					local function markPick(pick)
+						getgenv().Force2008BubbleChat = false
+						getgenv().BP_PendingTopbar = pick
+						getgenv().BP_2023Variant = nil
+						local function again()
+							if getgenv().BP_PendingTopbar == nil or getgenv().BP_2023Variant ~= nil then
+								getgenv().BP_PendingTopbar = pick
+								getgenv().BP_2023Variant = nil
+							end
+						end
+						task.defer(again)
+						task.delay(0.15, again)
+					end
+
 					-- STEP 1: Split 2023
 					if not findButton(slider, "2023 old") then
 						local btn2023 = findButton(slider, "2023(w.i.p)")
@@ -786,6 +818,7 @@ task.spawn(function()
 								end
 							end
 
+							bloxy2023Handler = originalHandler
 							noTranslate(btn2023)
 							btn2023.Text = "2023 new"
 							btn2023.MouseButton1Click:Connect(function()
@@ -843,10 +876,8 @@ task.spawn(function()
 
 							clone.MouseButton1Click:Connect(function()
 								playClick()
-								fireOriginal(btn2023Old)
-								getgenv().Force2008BubbleChat = false
-								getgenv().BP_PendingTopbar = "2024"
-								getgenv().BP_2023Variant = nil
+								pressBloxy2023(btn2023Old)
+								markPick("2024")
 								print("[2024] Selected — will load on confirm.")
 								updateToggle(frame, "2024")
 							end)
@@ -873,10 +904,8 @@ task.spawn(function()
 
 							clone.MouseButton1Click:Connect(function()
 								playClick()
-								fireOriginal(anchor)
-								getgenv().Force2008BubbleChat = false
-								getgenv().BP_PendingTopbar = "2021"
-								getgenv().BP_2023Variant = nil
+								pressBloxy2023(anchor)
+								markPick("2021")
 								print("[2021] Selected — will load on confirm.")
 								updateToggle(frame, "2021")
 							end)
@@ -904,10 +933,8 @@ task.spawn(function()
 							clone.MouseButton1Click:Connect(function()
 								playClick()
 								local btn2023Old = findButton(slider, "2023 old")
-								if btn2023Old then fireOriginal(btn2023Old) end
-								getgenv().Force2008BubbleChat = false
-								getgenv().BP_PendingTopbar = "2019"
-								getgenv().BP_2023Variant = nil
+								pressBloxy2023(btn2023Old)
+								markPick("2019")
 								print("[2019] Selected — will load on confirm.")
 								updateToggle(frame, "2019")
 							end)
@@ -935,10 +962,8 @@ task.spawn(function()
 							clone.MouseButton1Click:Connect(function()
 								playClick()
 								local btn2023Old = findButton(slider, "2023 old")
-								if btn2023Old then fireOriginal(btn2023Old) end
-								getgenv().Force2008BubbleChat = false
-								getgenv().BP_PendingTopbar = "2017"
-								getgenv().BP_2023Variant = nil
+								pressBloxy2023(btn2023Old)
+								markPick("2017")
 								print("[2017] Selected — will load on confirm.")
 								updateToggle(frame, "2017")
 							end)
