@@ -559,8 +559,27 @@ do
                     warn("[Loader] Bloxy's gist didn't answer: starting the copy of Bloxy kept from last time")
                     code = saved
                 end
-                -- (with the executor's own loadstring: no topbar hook may take Bloxy itself for one of its GUIs. Bloxy's
-                -- own topbars still go through the hooks: it calls loadstring for them by name, later.)
+                -- (Addtion-Scripts) BLOXY'S PICKS GO THROUGH THE HOOKS. Bloxy runs every pick (its topbar GUIs, safe chat,
+                -- emotes ...) with one line, "local func, err = loadstring(code)" in its RunInvincible. Started from
+                -- here, that "loadstring" was the one Bloxy found as it started (this executor gives each script its own,
+                -- or keeps the one it saw), before More guis and the other hooks were in: none of them ever saw one of
+                -- Bloxy's picks. A 2017 pick then ran Bloxy's own 2023 GUI, the user's console had nothing of More guis
+                -- in it, and every GUI of More guis' (2017, 2019, 2021, 2024, 2008 ...) was the wrong one. That line
+                -- now asks for getgenv().loadstring each time it runs: the top of the hooks, as they are by then.
+                -- (the copy kept for a day the gist doesn't answer is Bloxy's own, unchanged)
+                do
+                    local RUN_LINE = "local func, err = loadstring(code)"
+                    local a, b = string.find(code, RUN_LINE, 1, true)
+                    if a then
+                        code = string.sub(code, 1, a - 1)
+                            .. "local func, err = ((getgenv and getgenv().loadstring) or loadstring)(code)"
+                            .. string.sub(code, b + 1)
+                        print("[Loader] Bloxy's picks go through the GUI hooks (More guis, safe chat, 2010 ...)")
+                    else
+                        warn("[Loader] Bloxy: its RunInvincible line wasn't found, so its picks may not go through the GUI hooks")
+                    end
+                end
+                -- (with the executor's own loadstring: no topbar hook may take Bloxy itself for one of its GUIs)
                 local load = genv.BP_BaseLS
                 if type(load) ~= "function" then load = loadstring end
                 local fn, loadErr = load(code, "Bloxy")
@@ -1083,7 +1102,7 @@ local mainAddons = {
 
 -- "More guis" (More guis.lua in this repo): the gist plus 2011 (the early 2011 client GUI, under 2012).
 -- The gist (a pinned copy) is the fallback.
-local URL_MORE_GUIS         = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/More%20guis.lua"
+local URL_MORE_GUIS         = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/More%20guis.lua?v=" .. tostring(os.time())
 local URL_MORE_GUIS_GIST    = "https://gist.githubusercontent.com/eloredo413-hue/4aac0bc41207ca96d85235d1d07dd234/raw/917476c48b64151bc5ee9a27700dab7ea2080134/More%2520guis"
 local URL_SAFECHAT_HOOK     = "https://gist.githubusercontent.com/eloredo413-hue/47847c9c0567c5b365c8bfa249d59190/raw/036418365fc79e40e7dc1d1120fca6de9e4600a0/Safe%2520chat%2520Hook"
 -- the 2013 GUI's backpack that works with touch and mouse (2013 Backpack.lua in this repo): loaded when 2013 is the topbar
@@ -1324,7 +1343,7 @@ end)
 
 -- SAVED SETTINGS (Saved Settings.lua in this repo): the floppy disk under Bloxy's hammer opens a panel to save
 -- the setup and hammer settings under a name, and load, rename or delete them (kept after leaving the game)
-local URL_SAVED_SETTINGS = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Saved%20Settings.lua"
+local URL_SAVED_SETTINGS = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Saved%20Settings.lua?v=" .. tostring(os.time())
 task.spawn(function()
     local _, why = loadUrl(URL_SAVED_SETTINGS, "Saved Settings")
     if why == "download" then warn("[Loader] Saved Settings.lua couldn't be downloaded") end
