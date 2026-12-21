@@ -976,6 +976,7 @@ local function answerSetup(answers, files, name, firstWait)
 						if isTopbar and text ~= "confirm" and text ~= DROPDOWN and text ~= CAMERA_DROPDOWN then
 							Env.BloxyTopbarPick = text
 						end
+						if isTopbar then print("[BP topbar] the preset pressed " .. tostring(text) .. " on the topbar question") end
 						-- (the setup's < > remember it as this question's answer: ">" gives it again)
 						local wizard = Env.BPWizard
 						if type(wizard) == "table" and type(wizard.noteTap) == "function" then pcall(wizard.noteTap, btn) end
@@ -1065,6 +1066,7 @@ local function loadFiles(sourceFiles, name, remember)
 	applying = true
 	-- a GUI of More guis' picked before (waiting for its Confirm) mustn't come back instead of this file's
 	local genvLoad = (getgenv and getgenv()) or _G
+	print("[BP topbar] \"" .. tostring(name) .. "\" loading: the mark (" .. tostring(genvLoad.BP_PendingTopbar) .. ") is cleared first")
 	genvLoad.BP_PendingTopbar = nil
 	genvLoad.BP_2023Variant = nil
 	local files = {}
