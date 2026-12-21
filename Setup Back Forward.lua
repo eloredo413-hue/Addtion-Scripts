@@ -555,8 +555,12 @@ local function saveAnswers()
 	local list = {}
 	for i = 1, index do
 		local page = history[i]
-		for _, tap in ipairs(answers[page.title] or {}) do
-			if isAnswerText(tap.text) then table.insert(list, { q = page.title, a = tap.text }) end
+		-- (a question gone from the history: the user's console had an error here, and the end of the setup stopped
+		-- before saying what it loaded)
+		if type(page) == "table" and page.title then
+			for _, tap in ipairs(answers[page.title] or {}) do
+				if isAnswerText(tap.text) then table.insert(list, { q = page.title, a = tap.text }) end
+			end
 		end
 	end
 	if #list > 0 then pcall(api.SetSetupAnswers, list) end
@@ -648,7 +652,10 @@ local function finish(why)
 	table.clear(queueOrder)
 	table.clear(lastArgs)
 	table.clear(pickOrder)
-	saveAnswers()
+	do
+		local ok, err = pcall(saveAnswers)
+		if not ok then warn("[Setup Back/Forward] the answers couldn't be kept for Saved Settings: " .. tostring(err)) end
+	end
 	print(string.format("[Setup Back/Forward] %s: %d of Bloxy's picks and %d of the addons' load now", why, given, ran))
 	print("[BP topbar] the setup is done (" .. tostring(why) .. "): its picks loaded; mark " .. tostring(Env.BP_PendingTopbar))
 end
