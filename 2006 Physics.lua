@@ -825,7 +825,7 @@ local function setupCharacterPhysics(character)
         else
             value = value + sinkOffset
         end
-        value = value + floatFix
+        if isR15 then value = value + floatFix end -- (R6: the body is let down on its root joint instead, see NO FLOATING)
         humanoid.HipHeight = value
         lastSetHipHeight = value
     end
@@ -842,6 +842,7 @@ local function setupCharacterPhysics(character)
     floatRay.RespectCanCollide = true
     local FOOT_OFFSETS = { Vector3.new(0, 0, 0), Vector3.new(0.9, 0, 0.45), Vector3.new(-0.9, 0, 0.45),
         Vector3.new(0.9, 0, -0.45), Vector3.new(-0.9, 0, -0.45) }
+    local floatSince = nil
     local function updateFloatFix(dt)
         local state = humanoid:GetState()
         local grounded = humanoid.FloorMaterial ~= Enum.Material.Air and (state == Enum.HumanoidStateType.Running
@@ -850,6 +851,7 @@ local function setupCharacterPhysics(character)
             -- (in the air, climbing, sitting: back to the body's own height)
             floatFix = floatFix * math.exp(-10 * dt)
             if floatFix > -0.01 then floatFix = 0 end
+            floatSince = nil
             return
         end
         local cf = rootPart.CFrame
@@ -862,9 +864,15 @@ local function setupCharacterPhysics(character)
         end
         if not top then return end
         -- how far the body stands above where it should, leaving out what this script set itself
-        local excess = (rootPart.Position.Y - top) - stand - floatFix - (isR15 and 0 or sinkOffset)
+        -- (R15: the hip height already has floatFix in it, so it is left out; R6: the root part itself still stands
+        -- where Roblox holds it - a negative hip height did nothing on R6, the floating stayed - so the body is let
+        -- down on the root joint, see applyRootPose)
+        local excess = (rootPart.Position.Y - top) - stand - (isR15 and floatFix or 0) - (isR15 and 0 or sinkOffset)
         local want = math.clamp(-excess, -FLOAT_MAX, 0)
-        if excess < FLOAT_GAP and floatFix == 0 then return end
+        if excess < FLOAT_GAP and floatFix == 0 then floatSince = nil return end
+        -- (held up for a moment first: walking off a ledge, the floor is far below for a frame or two before the fall)
+        floatSince = floatSince or os.clock()
+        if floatFix == 0 and os.clock() - floatSince < 0.15 then return end
         floatFix = floatFix + (want - floatFix) * (1 - math.exp(-12 * dt))
         if math.abs(floatFix) < 0.01 then floatFix = 0 end
     end
@@ -1493,6 +1501,7 @@ local function setupCharacterPhysics(character)
         if rootWritten == nil or current ~= rootWritten then rootBase = current end
         local want = rootBase
         if isR15 and sinkOffset ~= 0 then want = want + Vector3.new(0, sinkOffset, 0) end
+        if not isR15 and floatFix ~= 0 then want = want + Vector3.new(0, floatFix, 0) end -- (NO FLOATING on R6)
         if shownDip ~= 0 then want = want + Vector3.new(0, shownDip, 0) end
         if shownTilt ~= 0 then
             -- (tipped forward about the feet, in the body's own space: forward is its -Z)

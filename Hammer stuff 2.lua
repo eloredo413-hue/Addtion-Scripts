@@ -1416,7 +1416,11 @@ task.spawn(function()
 			table.insert(retroState.cleanup, humanoid.GettingUp:Connect(function() sounds.GettingUp.TimePosition = 0; sounds.GettingUp:Play() end))
 
 			table.insert(retroState.cleanup, RunService.Heartbeat:Connect(function()
-				if not character.Parent or humanoid.Health <= 0 then return end
+				if not character.Parent or humanoid.Health <= 0 then
+					-- (dead, on a kill part too: the looping footsteps stop instead of playing on)
+					if sounds.Running.IsPlaying then sounds.Running:Stop() end
+					return
+				end
 				local vel = (rPart.Velocity * Vector3.new(1,0,1)).Magnitude
 				if humanoid:GetState() == Enum.HumanoidStateType.Running and vel > 0.5 then
 					if not sounds.Running.IsPlaying then sounds.Running:Play() end
@@ -2626,6 +2630,7 @@ task.spawn(function()
 			local hb
 			hb = RunService.Heartbeat:Connect(function()
 				if not character.Parent or not humanoid.Parent or humanoid.Health <= 0 or not rPart.Parent then
+					pcall(function() sounds.Running:Stop() end) -- (dead: the looping footsteps stop)
 					hb:Disconnect(); return
 				end
 				local vel = (rPart.Velocity * Vector3.new(1,0,1)).Magnitude
@@ -4070,6 +4075,7 @@ task.spawn(function()
 			local conn
 			conn = RunService.Heartbeat:Connect(function()
 				if not character.Parent or humanoid.Health <= 0 or not mode then
+					pcall(function() walkSound.Volume = 0 walkSound:Stop() end) -- (dead: no footsteps going on)
 					conn:Disconnect()
 					return
 				end

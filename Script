@@ -424,6 +424,34 @@ do
 end
 
 --========================================================
+-- NO FOOTSTEPS AFTER DYING: when your avatar dies (a kill part too), every looping sound in it stops (the old
+-- avatar's, Old Sounds', the 2015 / 2016 walking sound and Bloxy's own kept playing while the body lay there)
+--========================================================
+do
+    local genv = getgenv()
+    if genv.BP_DeathSoundsConn then pcall(function() genv.BP_DeathSoundsConn:Disconnect() end) end
+    local function watch(character)
+        local humanoid = character:WaitForChild("Humanoid", 10)
+        if not humanoid then return end
+        local function silence()
+            for _, d in ipairs(character:GetDescendants()) do
+                if d:IsA("Sound") and d.Looped and d.IsPlaying then pcall(function() d:Stop() end) end
+            end
+        end
+        humanoid.Died:Connect(function()
+            silence()
+            task.delay(0.1, silence) -- (a script that had already started it again this frame)
+            task.delay(0.5, silence)
+        end)
+    end
+    local player = Players.LocalPlayer
+    if player then
+        if player.Character then task.spawn(watch, player.Character) end
+        genv.BP_DeathSoundsConn = player.CharacterAdded:Connect(watch)
+    end
+end
+
+--========================================================
 -- THE 2012-2016 GUIS (Legacy, github.com/yeku/legacy) ON OUR OWN FOOTING
 -- Bloxy's 2013, 2015 and 2016 GUIs are its settings plus loadstring(game:HttpGet(yeku's Source.luau)), and its 2014
 -- GUI (a pastebin, also the base of the early 2015 GUI) has the same code built in. Each step of that can fail:
