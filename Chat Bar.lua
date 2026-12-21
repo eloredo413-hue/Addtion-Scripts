@@ -11,10 +11,16 @@
 -- While the bar shows, nothing of the GUI is left under it: on a phone the 2012 / 2013 GUIs put their Menu / Exit
 -- buttons and zoom buttons right at the bottom, and Bloxy's 2013 health bar sits 4 pixels from the bottom, all in
 -- the bar's strip. Each such thing is lifted just enough to clear the bar (and put back when the bar goes).
--- getgenv().BPChatBar = { Enable, Disable, IsOn }
+-- (Addtion-Scripts) NO CHAT AT ALL: on a phone with one of the early 2010s GUIs (2011 - 2014, 2013 mobile), when there is
+-- no way to chat on screen for 4 s (no chat button or bar of the GUI's, and Roblox's own chat switched off: the GUI
+-- didn't load, or has no button), the bar shows by itself. The loader starts this file for that alone
+-- (getgenv().BPChatBarAuto), with the hammer's "chatbar" off too.
+-- getgenv().BPChatBar = { Enable, Disable, IsOn, StartAuto }
 
 local Env = (getgenv and getgenv()) or _G
-if Env.BPChatBar and type(Env.BPChatBar.Disable) == "function" then
+if Env.BPChatBar and type(Env.BPChatBar.Destroy) == "function" then
+	pcall(Env.BPChatBar.Destroy)
+elseif Env.BPChatBar and type(Env.BPChatBar.Disable) == "function" then
 	pcall(Env.BPChatBar.Disable)
 end
 
@@ -27,7 +33,10 @@ local GUI_NAME = "ParadoxChatBar" -- ("Paradox" in the name: the game GUI hider 
 local BAR_HEIGHT = 20 -- (the strip the old GUIs keep along the bottom for it)
 local HINT = "To chat click here or press \"/\" key"
 
-local on = false
+local on = false          -- the hammer's "chatbar" (the GUI's Chat button becomes the bar)
+local running = false     -- the watch loop (with "chatbar" on, or for NO CHAT AT ALL)
+local noChatSince = nil
+local lastLook, lastNoChat = 0, false
 local connections = {}
 local gui, hint, box = nil, nil, nil
 local hiddenButtons = setmetatable({}, { __mode = "k" }) -- the GUI's chat button -> its watcher
@@ -102,6 +111,70 @@ local function findLegacy()
 		end
 	end
 	return nil
+end
+
+-- NO CHAT AT ALL (see the top)
+local OLD_PICKS = { "2011", "2012", "2013", "2014" }
+local function oldGuiOnPhone()
+	if not (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) then return false end
+	local pick = topbarPick()
+	if not pick then return false end
+	for _, year in ipairs(OLD_PICKS) do
+		if string.find(pick, year, 1, true) then return true end
+	end
+	return false
+end
+local function modernChatUsable()
+	local ok, usable = pcall(function()
+		local StarterGui = game:GetService("StarterGui")
+		if not StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Chat) then return false end
+		local config = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+		if config and not config.Enabled then return false end
+		local exp = CoreGui:FindFirstChild("ExperienceChat")
+		return exp ~= nil and (not exp:IsA("LayerCollector") or exp.Enabled)
+	end)
+	return ok and usable == true
+end
+local function shownOnScreen(obj)
+	local node = obj
+	while node and node ~= game do
+		if node:IsA("GuiObject") and not node.Visible then return false end
+		if node:IsA("LayerCollector") then return node.Enabled end
+		node = node.Parent
+	end
+	return false
+end
+local function oldChatOnScreen()
+	for _, holder in ipairs(holders()) do
+		for _, top in ipairs(holder:GetChildren()) do
+			if top ~= gui and top.Name ~= "ExperienceChat" and top:IsA("LayerCollector") and top.Enabled then
+				for _, d in ipairs(top:GetDescendants()) do
+					if d:IsA("TextBox") or d:IsA("GuiButton") or d:IsA("Frame") then
+						local name = string.lower(d.Name)
+						local text = (d:IsA("TextBox") or d:IsA("TextButton")) and string.lower(d.Text or "") or ""
+						local place = d:IsA("TextBox") and string.lower(d.PlaceholderText or "") or ""
+						if (string.find(name, "chat", 1, true) or string.find(text, "to chat", 1, true)
+							or string.find(place, "chat", 1, true)) and (d:IsA("TextBox") or d:IsA("GuiButton")
+							or string.find(name, "touch", 1, true)) and shownOnScreen(d) then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+local function noChatAtAll()
+	if not (Env.BPChatBarAuto and oldGuiOnPhone()) then noChatSince = nil return false end
+	local now = os.clock()
+	if now - lastLook >= 2 then
+		lastLook = now
+		lastNoChat = not modernChatUsable() and not oldChatOnScreen()
+	end
+	if not lastNoChat then noChatSince = nil return false end
+	noChatSince = noChatSince or now
+	return now - noChatSince >= 4
 end
 
 local function mark(legacy)
@@ -289,25 +362,39 @@ end
 
 local api = {}
 
-function api.Enable()
-	if on then return end
-	on = true
-	makeBar()
+local function startLoop()
+	if running then return end
+	running = true
+	if not gui then makeBar() end
 	local said = {}
 	task.spawn(function()
-		while on do
-			local mode, legacy, button = findLegacy()
-			mark(mode == "own" and legacy or nil)
-			if button then
-				pcall(hideButton, button)
-			elseif not mode then
-				showButtons()
+		while running do
+			local mode, legacy, button = nil, nil, nil
+			if on then
+				mode, legacy, button = findLegacy()
+				mark(mode == "own" and legacy or nil)
+				if button then
+					pcall(hideButton, button)
+				elseif not mode then
+					showButtons()
+				end
 			end
-			local wanted = mode == "ours"
+			local wanted = on and mode == "ours"
 			if wanted then
 				pcall(liftAll, legacy)
 			else
 				dropLifts()
+			end
+			-- (NO CHAT AT ALL: the bar by itself)
+			if not wanted and gui then
+				local ok, none = pcall(noChatAtAll)
+				if ok and none then
+					wanted = true
+					if not said.none then
+						said.none = true
+						print("[Chat Bar] no way to chat on screen with this GUI: the chat bar along the bottom is shown")
+					end
+				end
 			end
 			if gui and gui.Enabled ~= wanted then
 				gui.Enabled = wanted
@@ -321,11 +408,42 @@ function api.Enable()
 			task.wait(1)
 		end
 	end)
+end
+
+function api.Enable()
+	if on then return end
+	on = true
+	startLoop()
 	print("[Chat Bar] On: in the 2012 / 2013 / 2015 early GUIs on a touch screen the Chat button becomes a chat bar")
+end
+
+-- only NO CHAT AT ALL (the loader, with the hammer's "chatbar" off)
+function api.StartAuto()
+	Env.BPChatBarAuto = true
+	startLoop()
 end
 
 function api.Disable()
 	on = false
+	mark(nil)
+	showButtons()
+	dropLifts()
+	if Env.BPChatBarAuto then
+		print("[Chat Bar] Off: the GUI's own Chat button is back (the bar still shows where there is no way to chat at all)")
+		return
+	end
+	running = false
+	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
+	table.clear(connections)
+	if gui then pcall(function() gui:Destroy() end) end
+	gui, hint, box = nil, nil, nil
+	print("[Chat Bar] Off: the GUI's own Chat button is back")
+end
+
+-- (a new copy replaces this one completely)
+function api.Destroy()
+	on = false
+	running = false
 	for _, c in ipairs(connections) do pcall(function() c:Disconnect() end) end
 	table.clear(connections)
 	mark(nil)
@@ -333,7 +451,6 @@ function api.Disable()
 	dropLifts()
 	if gui then pcall(function() gui:Destroy() end) end
 	gui, hint, box = nil, nil, nil
-	print("[Chat Bar] Off: the GUI's own Chat button is back")
 end
 
 function api.IsOn()
@@ -341,4 +458,9 @@ function api.IsOn()
 end
 
 Env.BPChatBar = api
-api.Enable()
+if Env.BPChatBarStartAuto then
+	Env.BPChatBarStartAuto = nil
+	api.StartAuto()
+else
+	api.Enable()
+end

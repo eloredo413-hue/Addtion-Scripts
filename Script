@@ -452,6 +452,32 @@ do
 end
 
 --========================================================
+-- A WAY TO CHAT WITH THE EARLY 2010s GUIS ON A PHONE: Chat Bar.lua's NO CHAT AT ALL. With a 2011 - 2014 GUI on a touch
+-- screen and no way to chat on screen (no chat button or bar of the GUI's, Roblox's own chat off), its chat bar shows
+-- by itself along the bottom, with the hammer's "chatbar" off too.
+--========================================================
+do
+    local genv = getgenv()
+    local UIS = game:GetService("UserInputService")
+    if UIS.TouchEnabled and not UIS.KeyboardEnabled then
+        genv.BPChatBarAuto = true
+        local api = genv.BPChatBar
+        if type(api) == "table" and type(api.StartAuto) == "function" then
+            pcall(api.StartAuto)
+        elseif type(api) ~= "table" then
+            task.spawn(function()
+                local ok, err = pcall(function()
+                    genv.BPChatBarStartAuto = true
+                    loadstring(game:HttpGet("https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/Chat%20Bar.lua"))()
+                end)
+                genv.BPChatBarStartAuto = nil
+                if not ok then warn("[Loader] Chat Bar (no chat at all) didn't load: " .. tostring(err)) end
+            end)
+        end
+    end
+end
+
+--========================================================
 -- THE 2012-2016 GUIS (Legacy, github.com/yeku/legacy) ON OUR OWN FOOTING
 -- Bloxy's 2013, 2015 and 2016 GUIs are its settings plus loadstring(game:HttpGet(yeku's Source.luau)), and its 2014
 -- GUI (a pastebin, also the base of the early 2015 GUI) has the same code built in. Each step of that can fail:
