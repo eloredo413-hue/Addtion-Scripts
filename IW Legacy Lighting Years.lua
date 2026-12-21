@@ -433,7 +433,7 @@ local function refreshNeonLight(part)
 end
 
 local function watchNeon(part)
-	if neonWatched[part] then return end
+	if neonWatched[part] or part.Name == "BPOldNeonGlow" then return end -- (Old Neon.lua's glow layers: no lamp of their own)
 	neonWatched[part] = true
 	refreshNeonLight(part)
 	track(part.AncestryChanged:Connect(function() refreshNeonLight(part) end))
