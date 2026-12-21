@@ -73,6 +73,135 @@ local TextService = game:GetService("TextService")
 local Workspace = game:GetService("Workspace")
 
 --========================================================
+-- PICTURES AND MODELS FROM FILES (getcustomasset): everything this loader's scripts show from a file goes through
+-- getcustomasset: the 2012-2016 GUIs (the Legacy model), the 2005 / 1989 Windows XP pieces, the 2011 icons, the 2012
+-- sparkles, the loading screens, the save and presets icons. On the user's phone all of them stopped showing at once
+-- (blank pictures, GUIs that never came): a file once saved is kept and never downloaded again, and the executor can
+-- keep handing back an old or broken copy under the same name. So, for every script:
+--   * a picture file that isn't a picture (a failed download) is downloaded again from this repo's assets
+--   * each file is given to the executor as a fresh copy (a new name each time this runs), never a stale one
+--   * a picture that still doesn't load is reported as failed, so the script keeps its own look instead of a blank
+--   * the console says once what happened (send it if pictures still don't show)
+--========================================================
+do
+    local genv = getgenv()
+    local real = genv.BP_RealGetCustomAsset
+    if type(real) ~= "function" then
+        real = (type(getcustomasset) == "function" and getcustomasset) or (type(getsynasset) == "function" and getsynasset) or nil
+        genv.BP_RealGetCustomAsset = real
+    end
+    local canFiles = type(readfile) == "function" and type(writefile) == "function" and type(isfile) == "function"
+    if type(real) == "function" and canFiles then
+        local ContentProvider = game:GetService("ContentProvider")
+        local ASSETS = "https://raw.githubusercontent.com/eloredo413-hue/Addtion-Scripts/main/assets/"
+        local KNOWN = { "xp_parts", "floppy", "plus", "sparkle_1", "forcefield2012", "Roblox-loading-glow",
+            "Roblox-loading2x", "loadingTexture", "loadingvignette", "roblox-logo" }
+        local COPIES = "BP_AssetCopies"
+        local session = tostring(os.time()) .. tostring(math.random(1000, 9999))
+        local served = {}   -- path -> the id handed out this run
+        local counter = 0
+        local said = {}
+        local function say(key, text)
+            if said[key] then return end
+            said[key] = true
+            print("[Loader] files: " .. text)
+        end
+        -- copies left by earlier runs are cleared out
+        pcall(function()
+            if type(isfolder) == "function" and type(makefolder) == "function" and not isfolder(COPIES) then makefolder(COPIES) end
+            if type(listfiles) == "function" and type(delfile) == "function" then
+                for _, f in ipairs(listfiles(COPIES)) do pcall(delfile, f) end
+            end
+        end)
+        local function isPicturePath(path)
+            local lower = string.lower(path)
+            return string.find(lower, "%.png$") ~= nil or string.find(lower, "%.jpe?g$") ~= nil
+        end
+        local function isPicture(data)
+            return type(data) == "string" and #data > 64
+                and (string.sub(data, 1, 4) == "\137PNG" or string.sub(data, 1, 3) == "\255\216\255")
+        end
+        local function repoUrlFor(path)
+            local base = string.match(path, "([^/\\]+)$") or path
+            for _, name in ipairs(KNOWN) do
+                if string.find(string.lower(base), string.lower(name), 1, true) then return ASSETS .. name .. ".png" end
+            end
+            return nil
+        end
+        local function loads(id)
+            local status = nil
+            local ok = pcall(function()
+                ContentProvider:PreloadAsync({ id }, function(_, s) status = s end)
+            end)
+            if not ok or status == nil then return nil end -- (can't tell)
+            return status == Enum.AssetFetchStatus.Success
+        end
+        local function freshCopy(path, data)
+            counter = counter + 1
+            local ext = string.match(path, "(%.[%w]+)$") or ""
+            local base = (string.match(path, "([^/\\]+)$") or "file"):gsub("%.[%w]+$", ""):gsub("[^%w_%-]", "_")
+            local copy = COPIES .. "/" .. base .. "_" .. session .. "_" .. counter .. ext
+            if pcall(writefile, copy, data) then return copy end
+            return nil
+        end
+        local function wrapped(path, ...)
+            if type(path) ~= "string" then return real(path, ...) end
+            local okRead, data = pcall(readfile, path)
+            if not okRead or type(data) ~= "string" then return real(path, ...) end
+            -- the same file, unchanged since it was last handed out this run: the same id
+            local was = served[path]
+            if was and was.size == #data and was.head == string.sub(data, 1, 64) and was.tail == string.sub(data, -64) then
+                return was.id
+            end
+            local picture = isPicturePath(path)
+            if picture and not isPicture(data) then
+                -- a broken download kept from an earlier run: downloaded again
+                local url = repoUrlFor(path)
+                local okGet, fresh = false, nil
+                if url then okGet, fresh = pcall(function() return game:HttpGet(url .. "?v=" .. session) end) end
+                if okGet and isPicture(fresh) then
+                    pcall(writefile, path, fresh)
+                    data = fresh
+                    say("redownload" .. path, path .. " was broken: downloaded again")
+                else
+                    if type(delfile) == "function" then pcall(delfile, path) end
+                    say("broken" .. path, path .. " is broken and couldn't be downloaded again (deleted: the next run tries again)")
+                    error("not a picture: " .. path, 2)
+                end
+            end
+            local copy = freshCopy(path, data)
+            local okId, id = pcall(real, copy or path, ...)
+            if not okId or type(id) ~= "string" or id == "" then
+                okId, id = pcall(real, path, ...)
+            end
+            if not okId or type(id) ~= "string" or id == "" then
+                say("noid" .. path, path .. ": the executor gave no id (" .. tostring(id) .. ")")
+                error("getcustomasset failed: " .. tostring(id), 2)
+            end
+            if picture then
+                local good = loads(id)
+                if good == false then
+                    -- one more try straight from the original file
+                    local okB, idB = pcall(real, path, ...)
+                    if okB and type(idB) == "string" and idB ~= id and loads(idB) ~= false then
+                        id, good = idB, true
+                    end
+                end
+                if good == false then
+                    say("fail" .. path, path .. " doesn't load on this executor (" .. id .. "): the script keeps its own look")
+                    error("the picture doesn't load: " .. path, 2)
+                end
+                say("ok", "pictures load (" .. path .. " -> " .. id .. ")")
+            end
+            served[path] = { id = id, size = #data, head = string.sub(data, 1, 64), tail = string.sub(data, -64) }
+            return id
+        end
+        genv.getcustomasset = wrapped
+        if type(getsynasset) == "function" then genv.getsynasset = wrapped end
+    end
+end
+
+--========================================================
 -- GUIS MADE FROM NOW ON: noted in getgenv().BPNewGuis. Old Loading Screen.lua hides them while a loading screen
 -- shows (the GUI you pick, its health bar, backpack, the setup...), so they only show once it has gone, as the old
 -- GUIs did, and none of them is drawn over it. Roblox's own and the executor's were there before this started.
