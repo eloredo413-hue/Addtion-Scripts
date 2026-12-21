@@ -1683,10 +1683,21 @@ do
 			pcall(setIfDifferent, gui, "ScreenInsets", holder.ScreenInsets)
 			pcall(setIfDifferent, gui, "DisplayOrder", holder.DisplayOrder)
 		end
+		-- (Addtion-Scripts) our bar's GUI has its own UIScale (AutoUIScale): sizes in pixels taken from the GUI's bar were
+		-- scaled a second time by it, so the bar came out too big (the user's 2011 recording). They are divided by it.
+		local function scaleOf(g)
+			local sc = g and g:FindFirstChildOfClass("UIScale")
+			return (sc and sc.Scale > 0) and sc.Scale or 1
+		end
+		local ours = scaleOf(gui)
 		if foundTray.Parent == holder then
+			local k = scaleOf(holder) / ours
+			local function fix(u)
+				return UDim2.new(u.X.Scale, u.X.Offset * k, u.Y.Scale, u.Y.Offset * k)
+			end
 			setIfDifferent(tray, "AnchorPoint", foundTray.AnchorPoint)
-			setIfDifferent(tray, "Position", foundTray.Position)
-			setIfDifferent(tray, "Size", foundTray.Size)
+			setIfDifferent(tray, "Position", fix(foundTray.Position))
+			setIfDifferent(tray, "Size", fix(foundTray.Size))
 			return
 		end
 		local pos, size = foundTray.AbsolutePosition, foundTray.AbsoluteSize
@@ -1694,8 +1705,8 @@ do
 		local origin = Vector2.new(0, 0)
 		pcall(function() origin = holder.AbsolutePosition end)
 		setIfDifferent(tray, "AnchorPoint", Vector2.new(0, 0))
-		setIfDifferent(tray, "Position", UDim2.new(0, pos.X - origin.X, 0, pos.Y - origin.Y))
-		setIfDifferent(tray, "Size", UDim2.new(0, size.X, 0, size.Y))
+		setIfDifferent(tray, "Position", UDim2.new(0, (pos.X - origin.X) / ours, 0, (pos.Y - origin.Y) / ours))
+		setIfDifferent(tray, "Size", UDim2.new(0, size.X / ours, 0, size.Y / ours))
 	end
 
 	local function consider(obj)

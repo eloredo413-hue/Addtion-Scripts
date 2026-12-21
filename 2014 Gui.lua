@@ -1111,7 +1111,31 @@ Run(Settings.OldConsole == true, function()
 	loadstring(game:HttpGet("https://raw.githubusercontent.com/yeku/forks/refs/heads/main/Scripts/LegacyConsole.luau"))()
 end)
 
-Run(Settings.OldGraphics == true, function()
+-- (Addtion-Scripts) the hammer's lighting options decide the lighting (see Legacy Gui.lua): with any of them on, no
+-- lighting engine switch and no colour grading of the GUI's own on top
+local HammerLighting = function()
+	local genv = Environment()
+	if (genv.__LegacyLightingGameValues ~= nil) then
+		return true
+	end
+	local ok, config = pcall(function()
+		return game:GetService("HttpService"):JSONDecode(readfile("BloxyParadoxConfig.json"))
+	end)
+	if (not ok or type(config) ~= "table") then
+		return false
+	end
+	for _, key in next, {
+		"isIWLegacyLightingEnabled", "isLegacyLightingEnabled", "is2006LightingEnabled", "isRemoveLightingEnabled",
+		"isRemoveProEnabled", "isRemoveEffectsEnabled", "is2005ColorsEnabled", "is2006ColorsEnabled", "is2012ColorsEnabled",
+	} do
+		if (config[key] == true) then
+			return true
+		end
+	end
+	return false
+end
+
+Run(Settings.OldGraphics == true and not HammerLighting(), function()
 	if (sethiddenproperty) then
 		task.spawn(sethiddenproperty, Lighting, "Technology", Enum.Technology.Compatibility)
 	end
