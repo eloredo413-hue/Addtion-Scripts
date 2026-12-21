@@ -8830,7 +8830,8 @@ do
 		hide.Name = "Hide"
 		hide.Position = UDim2.fromOffset(12, 80)
 		hide.Size = UDim2.new(1, -24, 0, 24)
-		hide.BackgroundColor3 = Color3.fromRGB(70, 70, 70)
+		-- (red, like Bloxy's close buttons)
+		hide.BackgroundColor3 = Color3.fromRGB(170, 25, 25)
 		hide.BorderSizePixel = 0
 		hide.AutoButtonColor = true
 		hide.Font = Enum.Font.ArialBold
@@ -8839,7 +8840,7 @@ do
 		hide.TextColor3 = white
 		hide.Text = "hide"
 		hide.Parent = box
-		stroke(hide, Color3.fromRGB(160, 160, 160), 1.2)
+		stroke(hide, Color3.fromRGB(255, 90, 90), 1.2)
 		hide.Activated:Connect(function()
 			-- hidden for the rest of this load (the "Loading complete" notice still comes)
 			counter.dismissed = true

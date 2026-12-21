@@ -285,6 +285,64 @@ end
 		return body
 	end
 
+	-- (Addtion-Scripts) THE GUI PICKED IS THE ONE THAT LOADS. This list's own years (2024, 2021, 2019, 2017, 2015 early,
+	-- 2013 mobile, 2011, 2008, 2006, 2005, 1989, 1988) press one of Bloxy's (2023, 2014 or 2013) and are swapped in when Bloxy
+	-- runs that year's script, through BP_PendingTopbar. When that mark was lost on the way (going back in the setup, a preset,
+	-- a rejoin), Bloxy's own broken 2013 / 2014 / 2023 came up instead of 2008, 2006, 2017 ...; and a mark left over from an
+	-- earlier pick made Bloxy's 2014 come up without its fix. When Bloxy runs one of its topbar scripts now:
+	-- * a mark that doesn't go with that script (left over) is dropped;
+	-- * with no mark, the GUI confirmed in the list (BloxyTopbarPick, which the loader keeps at Confirm and for rejoins)
+	--   is used;
+	-- * a mark that is the GUI confirmed, with Bloxy running another year's script (its own pick was the one from before),
+	--   still loads the GUI confirmed.
+	local PICK_SIG = {
+		["2024"] = SIG_2023, ["2021"] = SIG_2023, ["2019"] = SIG_2023, ["2017"] = SIG_2023,
+		["2015early"] = SIG_2014,
+		["2013mobile"] = SIG_2013, ["2011"] = SIG_2013, ["2008"] = SIG_2013, ["2006"] = SIG_2013,
+		["2005"] = SIG_2013, ["1989"] = SIG_2013, ["1988"] = SIG_2013,
+	}
+	local PICK_NAME = { ["2015 early"] = "2015early", ["2013 mobile"] = "2013mobile" }
+	local function pickedInList()
+		local env = getgenv()
+		-- (set by the loader at Confirm, and put back by it for a rejoin with "skip setup")
+		local raw = env.BloxyTopbarPick
+		if type(raw) ~= "string" then return nil end
+		local name = string.lower(raw):gsub("[▼▲]", ""):gsub("^%s+", ""):gsub("%s+$", "")
+		return PICK_NAME[name] or name
+	end
+	local function checkPick(code)
+		-- (only Bloxy's own topbar scripts: some GUIs have the same marks in them - the 2021 and 2023 old GUIs launch the
+		-- same model, the 2013 mobile GUI has the same Year = 2013 - and they mustn't start a GUI again)
+		local isTopbar = code:find('local project = rbxmSuite.launch("rbxassetid://' .. SIG_2023, 1, true)
+			or (code:find(SIG_2013, 1, true) and code:find("Filtered Plastic parts updated to SmoothPlastic", 1, true))
+			or (#code < 300 and code:find(SIG_2014, 1, true) and not code:find("2015 EARLY HOOK", 1, true))
+		if not isTopbar then return code end
+		local env = getgenv()
+		local pending = env.BP_PendingTopbar
+		local pick = pickedInList()
+		if pending and PICK_SIG[pending] and not code:find(PICK_SIG[pending], 1, true) then
+			if pick == pending then
+				-- (the GUI confirmed in the list, but Bloxy ran another year's script: its own pick was still the one from
+				-- before. The GUI picked loads all the same.)
+				print("[Hooks] Bloxy ran another year for the " .. pending .. " pick: the " .. pending .. " GUI loads")
+				return code .. "\n-- " .. PICK_SIG[pending]
+			end
+			print("[Hooks] the " .. tostring(pending) .. " pick was left over from before: Bloxy's own GUI loads as picked")
+			env.BP_PendingTopbar = nil
+			pending = nil
+		end
+		if pending or env.BP_2023Variant or not pick then return code end
+		if PICK_SIG[pick] then
+			env.BP_PendingTopbar = pick
+			print("[Hooks] the " .. pick .. " GUI was picked: it loads instead of Bloxy's own")
+			if not code:find(PICK_SIG[pick], 1, true) then return code .. "\n-- " .. PICK_SIG[pick] end
+		elseif (pick == "2023 new" or pick == "2023 old") and code:find(SIG_2023, 1, true) then
+			env.BP_2023Variant = (pick == "2023 new") and "new" or "old"
+			print("[Hooks] the " .. pick .. " GUI was picked: it loads instead of Bloxy's own")
+		end
+		return code
+	end
+
 	local heldSaid = false
 	local function patched(code, name)
 		if type(code) ~= "string" then
@@ -304,6 +362,10 @@ end
 		code = ownLegacy(code)
 		code = realReset2008(code)
 		code = noGuiLighting(code)
+		do
+			local ok, checked = pcall(checkPick, code)
+			if ok and type(checked) == "string" then code = checked end
+		end
 
 		local pending = getgenv().BP_PendingTopbar
 		local variant = getgenv().BP_2023Variant
@@ -615,16 +677,44 @@ task.spawn(function()
 		end
 	end
 
-	local function fireOriginal(btn)
-		if not btn or not getconnections then return end
-		local ok, conns = pcall(getconnections, btn.MouseButton1Click)
-		if not ok or type(conns) ~= "table" then return end
-		for _, conn in ipairs(conns) do
-			if conn.Function then
-				pcall(conn.Function)
-				return
+	-- (Addtion-Scripts) Bloxy's own handler of one of its years: the one that holds its option ({ text, id }). The first
+	-- handler found was called before, and when another script had hooked the button first, Bloxy's never ran: its pick
+	-- stayed "none" (nothing loaded) or the year picked before it (Bloxy's 2014 instead of 2008 ...).
+	local getUps = (debug and debug.getupvalues) or getupvalues
+	local function isBloxyHandler(fn)
+		if type(fn) ~= "function" or not getUps then return false end
+		local ok, ups = pcall(getUps, fn)
+		if not ok or type(ups) ~= "table" then return false end
+		for _, v in pairs(ups) do
+			if type(v) == "table" and type(rawget(v, "id")) == "string" and type(rawget(v, "text")) == "string" then
+				return true
 			end
 		end
+		return false
+	end
+	local function fireOriginal(btn)
+		if not btn then return end
+		local conns = nil
+		if getconnections then
+			local ok, list = pcall(getconnections, btn.MouseButton1Click)
+			if ok and type(list) == "table" then conns = list end
+		end
+		if conns then
+			for _, conn in ipairs(conns) do
+				if conn.Function and isBloxyHandler(conn.Function) then
+					pcall(conn.Function)
+					return
+				end
+			end
+			for _, conn in ipairs(conns) do
+				if conn.Function then
+					pcall(conn.Function)
+					return
+				end
+			end
+		end
+		-- (no handler could be reached: the button's click is fired as a tap would)
+		if firesignal then pcall(firesignal, btn.MouseButton1Click) end
 	end
 
 	-- (looked for 10 times a second: it went through Bloxy's windows on every frame for the whole game)
